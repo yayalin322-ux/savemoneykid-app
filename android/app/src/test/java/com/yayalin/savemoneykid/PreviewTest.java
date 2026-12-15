@@ -1,0 +1,217 @@
+package com.yayalin.savemoneykid;
+
+import android.content.Intent;
+import android.os.Looper;
+import android.graphics.Bitmap;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.EditText;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import static org.junit.Assert.*;
+import static org.robolectric.Shadows.shadowOf;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+import java.util.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk=33,qualifiers="zh-rTW-w390dp-h840dp-xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+public class PreviewTest {
+    static MainActivity app(){org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("preview_local",0).edit().putInt("legal_version",2).commit();return Robolectric.buildActivity(MainActivity.class).setup().get();}
+    interface Match{boolean test(View v);}
+    static View find(View root,Match m){if(m.test(root))return root;if(root instanceof ViewGroup){ViewGroup g=(ViewGroup)root; for(int i=0;i<g.getChildCount();i++){View t=find(g.getChildAt(i),m);if(t!=null)return t;}}return null;}
+    static View root(MainActivity a){return a.getWindow().getDecorView();}
+    static View text(MainActivity a,String s){return find(root(a),v->v instanceof TextView&&s.contentEquals(((TextView)v).getText()));}
+    static View exactDesc(MainActivity a,String s){return find(root(a),v->s.equals(v.getContentDescription()));}
+    static View containsText(MainActivity a,String q){return find(root(a),v->v instanceof TextView&&((TextView)v).getText().toString().contains(q));}
+    static final String FIXTURE="{\"products\":["
+        +"{\"id\":1,\"displayName\":\"測試綠茶\",\"category\":\"飲料\",\"currentPrice\":25,\"lowestRecordedPrice\":20,\"recentHighPrice\":40,\"isAtRecordedLow\":false,\"imageUrl\":\"https://img.example/a.png\",\"affiliateUrl\":\"https://aff.example/1\",\"coupangUrl\":\"https://www.tw.coupang.com/products/1\",\"createdAt\":\"2026-12-10T00:00:00Z\",\"lastPriceCheckedAt\":\"2026-12-15T11:00:00Z\",\"sparkline30d\":[{\"price\":40,\"recordedAt\":\"2026-12-01T00:00:00Z\"},{\"price\":30,\"recordedAt\":\"2026-12-08T00:00:00Z\"},{\"price\":25,\"recordedAt\":\"2026-12-15T00:00:00Z\"}]},"
+        +"{\"id\":2,\"displayName\":\"測試咖啡\",\"category\":\"飲料\",\"currentPrice\":99,\"lowestRecordedPrice\":99,\"recentHighPrice\":99,\"isAtRecordedLow\":true,\"imageUrl\":\"https://img.example/b.png\",\"affiliateUrl\":\"https://aff.example/2\",\"coupangUrl\":\"https://www.tw.coupang.com/products/2\",\"createdAt\":\"2026-12-01T00:00:00Z\",\"lastPriceCheckedAt\":\"2026-12-15T11:00:00Z\",\"sparkline30d\":[{\"price\":99,\"recordedAt\":\"2026-12-15T00:00:00Z\"}]}]}";
+    static void clickUp(View v){assertNotNull(v);while(!v.isClickable()&&v.getParent() instanceof View)v=(View)v.getParent();assertTrue(v.performClick());}
+    static void click(MainActivity a,String s){View v=text(a,s);assertNotNull(s,v);clickUp(v);}
+    static void setAmount(MainActivity a,String value){EditText field=(EditText)find(root(a),v->v instanceof EditText&&"0".contentEquals(((EditText)v).getHint()));assertNotNull(field);field.setText(value);}
+    static void snap(MainActivity a,String name)throws Exception{shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(400));Bitmap b=VisualRenderTest.render(root(a),780,1680);VisualRenderTest.savePng(b,"preview-"+name+".png");b.recycle();}
+    static void skip(MainActivity a){if(text(a,"先跳過")!=null)click(a,"先跳過");}
+
+    @Test public void liveCatalogPurchaseAndTargetDrop()throws Exception{
+        MainActivity a=app();skip(a);
+        try{
+        assertEquals(2,Catalog.useRemote(FIXTURE));assertTrue(Catalog.usingRemote());
+        Catalog.Product tea=Catalog.byId("cp1");assertNotNull(tea);
+        assertEquals(25,tea.price);assertEquals(20,tea.low());assertEquals(40,tea.average);
+        assertEquals("https://aff.example/1",tea.link);assertEquals("飲料",tea.category);
+        a.showTab(1);assertNotNull(text(a,"商品與價格來自酷澎，每小時同步；點進商品可用分潤連結購買。"));
+        click(a,"測試綠茶");
+        assertNotNull(text(a,"酷澎目前價格"));assertNotNull(containsText(a,"近 30 天最低"));assertNotNull(containsText(a,"上次查價：12/15"));
+        snap(a,"live-detail");
+        click(a,"購買");
+        android.content.Intent started=shadowOf(a).getNextStartedActivity();
+        assertNotNull(started);assertEquals(android.content.Intent.ACTION_VIEW,started.getAction());assertEquals("https://aff.example/1",started.getDataString());
+        a.getSharedPreferences("local_target_prices",0).edit().putInt("cp1",30).commit();
+        MainActivity.checkTargetDrops(a);
+        android.app.NotificationManager nm=(android.app.NotificationManager)a.getSystemService(android.content.Context.NOTIFICATION_SERVICE);
+        java.util.List<android.app.Notification> notes=shadowOf(nm).getAllNotifications();
+        assertEquals(1,notes.size());
+        assertTrue(notes.get(0).extras.getCharSequence(android.app.Notification.EXTRA_TITLE).toString().contains("達到目標價"));
+        assertTrue(notes.get(0).extras.getCharSequence(android.app.Notification.EXTRA_TEXT).toString().contains("測試綠茶"));
+        MainActivity.checkTargetDrops(a);
+        assertEquals(1,shadowOf(nm).getAllNotifications().size());
+        a.showTab(3);assertNotNull(text(a,"商品資料"));assertNotNull(containsText(a,"deals.yayalin.com"));
+        click(a,"隱私權政策");assertNotNull(containsText(a,"deals.yayalin.com"));assertNotNull(containsText(a,"分潤"));
+        }finally{Catalog.useDemo();}
+    }
+    @Test public void legalConsentGateThenSettings()throws Exception{
+        MainActivity a=Robolectric.buildActivity(MainActivity.class).setup().get();
+        assertNotNull(text(a,"我已了解"));assertNotNull(text(a,"隱私權政策"));assertNotNull(text(a,"服務條款"));
+        snap(a,"consent");
+        click(a,"服務條款");assertNotNull(text(a,"這是範本文件，內容待確認；確認後會更新。"));assertNotNull(text(a,"價格資料"));
+        snap(a,"legal-terms");
+        clickUp(exactDesc(a,"返回"));assertNotNull(text(a,"我已了解"));
+        click(a,"隱私權政策");assertNotNull(text(a,"資料存哪裡"));snap(a,"legal-privacy");
+        clickUp(exactDesc(a,"返回"));
+        click(a,"我已了解");assertNotNull(text(a,"先跳過"));skip(a);
+        MainActivity b=Robolectric.buildActivity(MainActivity.class).setup().get();
+        assertNull(text(b,"我已了解"));assertNotNull(text(b,"省錢屁孩日記"));
+        b.showTab(3);assertNotNull(text(b,"條款與隱私"));assertNotNull(text(b,"設定"));
+        VisualRenderTest.render(root(b),780,1680).recycle();
+        View about=text(b,"條款與隱私");View sp=about;while(!(sp instanceof ScrollView)&&sp.getParent() instanceof View)sp=(View)sp.getParent();
+        ScrollView sheet=(ScrollView)sp;android.graphics.Rect area=new android.graphics.Rect(0,0,about.getWidth(),about.getHeight());
+        sheet.offsetDescendantRectToMyCoords(about,area);sheet.scrollTo(0,Math.max(0,area.top-160));snap(b,"settings-legal");
+        click(b,"隱私權政策");assertNotNull(text(b,"會不會上傳"));
+    }
+    @Test public void minimalTabsTapAndHighlightTheActiveTab(){
+        MainActivity a=app();skip(a);
+        String[] labels={"逛好康","記帳","設定","首頁"};
+        for(String n:labels){
+            View tab=find(root(a),v->v instanceof com.google.android.material.button.MaterialButton&&n.contentEquals(((TextView)v).getText()));
+            assertNotNull(tab);tab.performClick();assertTrue(tab.isSelected());assertTrue(((com.google.android.material.button.MaterialButton)tab).isChecked());
+            assertEquals(View.VISIBLE,((ViewGroup)tab.getParent()).getChildAt(1).getVisibility());
+        }
+    }
+    @Test public void onboardingRankingHomeAndDealsVisuals()throws Exception{
+        MainActivity a=app();snap(a,"onboarding");click(a,"想挖好康");snap(a,"category-questions");
+        click(a,"居家生活");click(a,"美妝保養");click(a,"下一步");snap(a,"budget-question");
+        EditText b=(EditText)exactDesc(a,"每月購物預算，台幣");assertNotNull(b);b.setText("3000");click(a,"完成，開始使用");
+        assertNotNull(text(a,"你的逛法：想挖好康"));assertNotNull(text(a,"購物預算 NT$3,000 · 已記 NT$0"));
+        assertEquals(3,a.getSharedPreferences("preview_local",0).getInt("prefer_cats",0));
+        snap(a,"home");a.showTab(1);snap(a,"deals");assertNotNull(text(a,"快到期專區"));
+        for(String topic:Catalog.TOPICS){click(a,topic);assertNotNull(text(a,"以下是範例內容，不是可領取的優惠。"));a.getOnBackPressedDispatcher().onBackPressed();}
+    }
+    @Test public void recordCopyAndMonthAreLocal(){
+        MainActivity a=app();skip(a);click(a,"＋ 記一筆");setAmount(a,"0");click(a,"餐飲");click(a,"儲存這一筆");assertNotNull(text(a,"儲存這一筆"));
+        setAmount(a,"75");click(a,"儲存這一筆");assertNotNull(text(a,"NT$75"));click(a,"餐飲 NT$75");
+        assertNotNull(text(a,"75"));setAmount(a,"60");click(a,"飲料");click(a,"儲存這一筆");assertNotNull(text(a,"NT$135"));click(a,"看月總覽");
+        assertNotNull(text(a,"NT$135"));assertNotNull(text(a,"飲料"));assertNotNull(text(a,"餐飲"));
+        List<Expense> records=new ExpenseStore(a.getFilesDir()).all();assertEquals(2,records.size());assertEquals(135,ExpenseStore.total(records),0);
+    }
+    @Test public void searchCartPersistenceAndVisuals()throws Exception{
+        MainActivity a=app();skip(a);clickUp(exactDesc(a,"搜尋商品"));shadowOf(Looper.getMainLooper()).idle();
+        EditText search=(EditText)find(root(a),v->v instanceof EditText);assertNotNull(search);assertTrue(search.hasFocus());
+        snap(a,"search");search.setText("不可能有的商品");assertNotNull(text(a,"找不到符合的商品"));
+        search.setText("隨行杯");String title=Catalog.byId("demo-3").name;click(a,title);snap(a,"detail");
+        click(a,"加入購物車");click(a,"加入購物車");clickUp(exactDesc(a,"購物車，2 件"));
+        assertNotNull(text(a,"NT$816"));snap(a,"cart");
+        clickUp(exactDesc(a,"減少 "+title+" 數量"));assertNotNull(text(a,"NT$408"));
+        MainActivity relaunch=app();clickUp(exactDesc(relaunch,"購物車，1 件"));assertNotNull(text(relaunch,"NT$408"));
+        clickUp(exactDesc(relaunch,"移除 "+title));assertNotNull(text(relaunch,"購物車是空的"));
+        clickUp(exactDesc(relaunch,"搜尋商品"));assertNotNull(text(relaunch,"隨行杯"));click(relaunch,"清除");assertNull(text(relaunch,"隨行杯"));
+    }
+    @Test public void detailPagesDoNotRepeatAndEnd()throws Exception{
+        MainActivity a=app();skip(a);a.showTab(1);Catalog.Product pr=Catalog.byId("demo-3");click(a,pr.name);
+        ScrollView sc=(ScrollView)find(root(a),v->v instanceof ScrollView);assertNotNull(sc);
+        for(int i=0;i<12;i++){Bitmap b=VisualRenderTest.render(root(a),780,1680);b.recycle();sc.fullScroll(View.FOCUS_DOWN);shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(650));}
+        assertNotNull(text(a,"範例推薦已看完，沒有重複商品。"));
+        for(Catalog.Product product:Catalog.recommendations(pr,"")){
+            String desc=product.name+"，範例價 "+MainActivity.money(product.price);
+            assertEquals(desc,1,matches(root(a),desc));
+        }
+        assertEquals(0,matches(root(a),pr.name+"，範例價 "+MainActivity.money(pr.price)));
+    }
+    static int matches(View v,String s){int n=s.equals(v.getContentDescription())?1:0;if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++) n+=matches(g.getChildAt(i),s);}return n;}
+    @Test public void widgetRendersSavedBarcodeAndDoesNotActAsShortcut()throws Exception{
+        MainActivity a=Robolectric.buildActivity(MainActivity.class,new Intent().setAction(CarrierWidget.LEGACY_OPEN)).setup().get();
+        click(a,"我已了解");
+        assertNotNull(text(a,"手機條碼載具"));assertFalse(a.getSharedPreferences("preview_local",0).getBoolean("onboarded",false));
+        a.getSharedPreferences("tools",0).edit().putString("carrier","/AB1.2+3").commit();a.showTab(3);snap(a,"carrier");
+        a.showTab(0);assertNotNull(text(a,"先跳過"));skip(a);a.showTab(3);
+        View disabled=CarrierWidget.view(a,23).apply(a.getApplicationContext(),null);
+        assertEquals(View.GONE,disabled.findViewById(R.id.widget_barcode_image).getVisibility());
+        a.getSharedPreferences("tools",0).edit().putBoolean(CarrierWidget.ENABLED,true).commit();
+        View w=CarrierWidget.view(a,23).apply(a.getApplicationContext(),null);
+        assertEquals(View.VISIBLE,w.findViewById(R.id.widget_barcode_image).getVisibility());
+        assertFalse(w.isClickable());assertFalse(w.findViewById(R.id.widget_barcode_image).isClickable());
+        assertNull(find(w,v->v instanceof TextView));
+        Bitmap shown=VisualRenderTest.render(w,500,143);VisualRenderTest.savePng(shown,"preview-widget-compact.png");
+        assertEquals("/AB1.2+3",VisualRenderTest.decodeCode128(shown));shown.recycle();
+        Bitmap minimum=Code128View.barcodeBitmap("/ABC1234",174,48);
+        assertEquals("/ABC1234",VisualRenderTest.decodeCode128(minimum));minimum.recycle();
+        android.os.Bundle narrow=new android.os.Bundle();narrow.putInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH,135);
+        View smaller=CarrierWidget.view(a,narrow).apply(a.getApplicationContext(),null);assertEquals(View.GONE,smaller.findViewById(R.id.widget_barcode_image).getVisibility());
+        android.os.Bundle large=new android.os.Bundle();large.putInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH,250);large.putInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT,155);
+        View largeBrand=CarrierWidget.view(a,large).apply(a.getApplicationContext(),null);
+        Bitmap brandBmp=VisualRenderTest.render(largeBrand,500,298);VisualRenderTest.savePng(brandBmp,"preview-widget-brand.png");brandBmp.recycle();
+        Bitmap tools=VisualRenderTest.render(root(a),780,1680);tools.recycle();
+        ScrollView sheet=(ScrollView)find(root(a),v->v instanceof ScrollView);View subtitle=text(a,"桌面小工具外觀");assertNotNull(subtitle);
+        android.graphics.Rect rect=new android.graphics.Rect(0,0,subtitle.getWidth(),subtitle.getHeight());sheet.offsetDescendantRectToMyCoords(subtitle,rect);sheet.scrollTo(0,Math.max(0,rect.top-70));snap(a,"widget-editor");
+        Bitmap photo=Bitmap.createBitmap(640,380,Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas canvas=new android.graphics.Canvas(photo);canvas.drawColor(0xFFEABFB0);
+        android.graphics.Paint ink=new android.graphics.Paint(1);ink.setColor(0xFFB65954);canvas.drawCircle(485,110,90,ink);
+        ink.setColor(0xFF8F5260);android.graphics.Path mountains=new android.graphics.Path();mountains.moveTo(0,380);mountains.lineTo(200,65);mountains.lineTo(450,380);mountains.close();canvas.drawPath(mountains,ink);
+        ink.setColor(0xFFD27253);mountains.reset();mountains.moveTo(160,380);mountains.lineTo(447,158);mountains.lineTo(640,380);mountains.close();canvas.drawPath(mountains,ink);
+        try(java.io.FileOutputStream output=new java.io.FileOutputStream(CarrierWidget.photoFile(a))){photo.compress(Bitmap.CompressFormat.JPEG,90,output);}photo.recycle();
+        View withPhoto=CarrierWidget.view(a,large).apply(a.getApplicationContext(),null);
+        assertEquals(View.VISIBLE,withPhoto.findViewById(R.id.widget_backdrop).getVisibility());
+        Bitmap withPhotoBmp=VisualRenderTest.render(withPhoto,500,298);VisualRenderTest.savePng(withPhotoBmp,"preview-widget-custom-photo.png");
+        Bitmap lower=Bitmap.createBitmap(withPhotoBmp,0,170,500,120);assertEquals("/AB1.2+3",VisualRenderTest.decodeCode128(lower));lower.recycle();withPhotoBmp.recycle();
+        click(a,"深色款");assertEquals(CarrierWidget.Skin.DARK,CarrierWidget.skin(a));
+        View dark=CarrierWidget.view(a,large).apply(a.getApplicationContext(),null);
+        Bitmap darkBmp=VisualRenderTest.render(dark,500,298);VisualRenderTest.savePng(darkBmp,"preview-widget-dark.png");
+        lower=Bitmap.createBitmap(darkBmp,0,170,500,120);assertEquals("/AB1.2+3",VisualRenderTest.decodeCode128(lower));lower.recycle();darkBmp.recycle();
+        assertTrue(CarrierWidget.photoFile(a).delete());click(a,"照片底圖");assertEquals(CarrierWidget.Skin.PHOTO,CarrierWidget.skin(a));
+        View scenery=CarrierWidget.view(a,large).apply(a.getApplicationContext(),null);
+        Bitmap sceneryBmp=VisualRenderTest.render(scenery,500,298);VisualRenderTest.savePng(sceneryBmp,"preview-widget-scenery.png");
+        lower=Bitmap.createBitmap(sceneryBmp,0,170,500,120);assertEquals("/AB1.2+3",VisualRenderTest.decodeCode128(lower));lower.recycle();sceneryBmp.recycle();
+        a.getSharedPreferences("tools",0).edit().remove("carrier").apply();
+        View cleared=CarrierWidget.view(a,23).apply(a.getApplicationContext(),null);assertEquals(View.GONE,cleared.findViewById(R.id.widget_barcode_image).getVisibility());
+    }
+    @Test public void shareImageAndTextContainOnlyPublicProduct()throws Exception{
+        MainActivity a=app();Catalog.Product p=Catalog.byId("demo-2");String t=MainActivity.publicProductText(p);assertTrue(t.contains("範例"));assertTrue(t.contains(p.name));assertFalse(t.contains("http"));
+        java.lang.reflect.Method method=MainActivity.class.getDeclaredMethod("productCard",Catalog.Product.class);method.setAccessible(true);Bitmap b=(Bitmap)method.invoke(a,p);VisualRenderTest.savePng(b,"preview-share.png");b.recycle();
+        java.lang.reflect.Method launch=MainActivity.class.getDeclaredMethod("shareProduct",Catalog.Product.class,boolean.class);launch.setAccessible(true);launch.invoke(a,p,true);
+        Intent chooser=shadowOf(a).getNextStartedActivity();assertNotNull(chooser);Intent share=chooser.getParcelableExtra(Intent.EXTRA_INTENT);assertNotNull(share);assertEquals("image/png",share.getType());
+        android.net.Uri uri=share.getParcelableExtra(Intent.EXTRA_STREAM);assertNotNull(uri);assertTrue(uri.getAuthority().endsWith(".share"));assertEquals("content",uri.getScheme());
+        assertTrue((share.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION)!=0);
+    }
+    @Test public void targetPriceIsLocalAndOnlyNamedTestNotifies()throws Exception{
+        MainActivity a=app();skip(a);a.showTab(1);String title=Catalog.byId("demo-3").name;click(a,title);
+        View purchase=text(a,"購買");assertNotNull(purchase);assertFalse(purchase.isEnabled());snap(a,"buy-button");
+        EditText input=(EditText)exactDesc(a,"目標價，台幣");assertNotNull(input);assertNotNull(text(a,"範例建議價 NT$408"));
+        click(a,"帶入建議價");assertEquals("408",input.getText().toString());
+        assertEquals(0,a.getSharedPreferences("local_target_prices",0).getInt("demo-3",0));
+        input.setText("0");click(a,"儲存目標價");assertNotNull(input.getError());
+        input.setText("350");assertNull(input.getError());ScrollView sc=(ScrollView)find(root(a),v->v instanceof ScrollView);sc.scrollTo(0,900);snap(a,"inline-target");
+        click(a,"儲存目標價");
+        assertEquals(350,a.getSharedPreferences("local_target_prices",0).getInt("demo-3",0));
+        android.app.NotificationManager manager=a.getSystemService(android.app.NotificationManager.class);
+        assertEquals(0,manager.getActiveNotifications().length);
+        a.showTab(3);click(a,"到價提醒 · 本機試設");assertNotNull(text(a,"目標價 NT$350 · 實價未啟用"));snap(a,"alerts");
+        shadowOf((android.app.Application)a.getApplicationContext()).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS);
+        click(a,"發送一則測試通知");assertEquals(1,manager.getActiveNotifications().length);
+        assertTrue(manager.getActiveNotifications()[0].getNotification().extras.getCharSequence(android.app.Notification.EXTRA_TITLE).toString().contains("本機測試"));
+    }
+    @Test public void catalogFilterAndOrder(){
+        assertEquals(30,Catalog.ALL.size());assertEquals(30,new HashSet<>(Catalog.ALL.stream().map(p->p.id).collect(java.util.stream.Collectors.toList())).size());
+        List<Catalog.Product> filtered=Catalog.select("杯",1,1,false);assertTrue(filtered.size()>=2);assertTrue(filtered.get(0).price<=filtered.get(1).price);
+        assertTrue(Catalog.select("不會出現",0,0,false).isEmpty());
+        Catalog.Product p=Catalog.byId("demo-2");assertEquals(29,Catalog.recommendations(p,"").size());assertEquals(p.category,Catalog.recommendations(p,"").get(0).category);
+        assertEquals(2115,p.price+Catalog.byId("demo-3").price*2);
+        assertEquals(430,Catalog.byId("demo-3").pastLow());
+        assertEquals(408,Catalog.byId("demo-3").suggestedTarget());
+        assertTrue(Catalog.byId("sample-07").suggestedTarget()<Catalog.byId("sample-07").price);
+    }
+}

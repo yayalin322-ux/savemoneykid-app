@@ -1,0 +1,16 @@
+* { margin:0; padding:0; box-sizing:border-box; font-family:"PingFang TC","Noto Sans TC",system-ui,sans-serif; }
+body { background:#e8e2d6; padding:28px; }
+.phone { width:393px; height:852px; background:#FFFAF0; border:3px solid #463A32; border-radius:44px; overflow:hidden; position:relative; margin:0 auto; box-shadow:8px 10px 0 #463A3233; }
+.status { display:flex; justify-content:space-between; padding:14px 28px 4px; font-size:13px; font-weight:700; color:#463A32; }
+.card { background:#FFFEF9; border:2px solid #463A32; border-radius:16px; box-shadow:3px 4px 0 #463A32; }
+.btn { background:#F5CD52; border:2px solid #463A32; border-radius:14px; box-shadow:3px 4px 0 #463A32; text-align:center; font-weight:700; padding:14px; font-size:16px; color:#463A32; }
+.muted { color:#75685F; } .ink { color:#463A32; } .coral { color:#8F3E39; }
+.chip { display:inline-block; border:2px solid #463A32; border-radius:999px; padding:8px 14px; font-weight:700; font-size:13px; background:#FFFEF9; color:#463A32; }
+.chip.on { background:#F5CD52; }
+.badge { display:inline-block; border-radius:999px; padding:3px 8px; font-size:10px; font-weight:700; border:1.5px solid #463A32; }
+.caption { text-align:center; color:#463A32; font-weight:700; margin-top:16px; font-size:15px; }
+.note { text-align:center; color:#75685F; font-size:12px; margin-top:6px; }
+.glasstab { position:absolute; bottom:26px; left:24px; right:24px; height:64px; border-radius:999px; display:flex; background:rgba(255,254,249,.55); backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px); border:1.5px solid rgba(70,58,50,.35); box-shadow:0 6px 24px rgba(70,58,50,.18); }
+.glasstab .tab { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; font-size:10px; font-weight:600; color:#75685F; }
+.glasstab .tab.on { color:#8F3E39; }
+.glasstab .ic { width:22px; height:22px; border:2px solid currentColor; border-radius:7px; }

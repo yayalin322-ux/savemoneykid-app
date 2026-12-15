@@ -1,0 +1,35 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.yayalin.savemoneykid'
+    compileSdk 35
+
+    defaultConfig {
+        // 上架 Google Play 前可以再改；第一次上傳 Play 後 applicationId 就不可變更。
+        applicationId 'com.yayalin.savemoneykid.preview'
+        minSdk 26
+        targetSdk 34
+        versionCode 8
+        versionName '0.4.0'
+    }
+
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+            all {
+                it.maxHeapSize = '630m'
+                it.jvmArgs "-XX:+UseSerialGC", "-XX:ActiveProcessorCount=2", "-Dfile.encoding=UTF-8"
+                it.systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+            }
+        }
+    }
+}
+
+dependencies {
+    implementation 'com.google.android.material:material:1.12.0'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.10.3'
+    testImplementation 'com.google.zxing:core:3.5.2'
+}

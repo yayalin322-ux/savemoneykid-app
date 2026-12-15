@@ -1,0 +1,14 @@
+.DS_Store
+.env
+.env.*
+*.pem
+*.p12
+*.mobileprovision
+*.jks
+*.keystore
+**/local.properties
+**/key.properties
+**/.gradle/
+**/build/
+**/DerivedData/
+**/xcuserdata/
