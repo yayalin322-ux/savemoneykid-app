@@ -12,18 +12,10 @@ struct ProductDetailView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 if catalog.showProductImages, let imageURL = product.imageURL {
-                    AsyncImage(url: imageURL) { phase in
-                        switch phase {
-                        case .success(let image):
-                            image.resizable().scaledToFit()
-                        default:
-                            Image(systemName: "bag").font(.system(size: 42))
-                                .foregroundStyle(SMKColor.inkMuted)
-                                .frame(maxWidth: .infinity, minHeight: 128)
-                        }
-                    }
-                    .frame(maxWidth: .infinity).frame(minHeight: 128)
-                    .padding(10).hardCard().accessibilityHidden(true)
+                    CachedProductImage(url: imageURL, iconSize: 42)
+                        .scaledToFit()
+                        .frame(maxWidth: .infinity).frame(minHeight: 128, maxHeight: 220)
+                        .padding(10).hardCard().accessibilityHidden(true)
                 }
                 Text(product.name).font(SMKFont.heading(20))
                 VStack(alignment: .leading, spacing: 6) {

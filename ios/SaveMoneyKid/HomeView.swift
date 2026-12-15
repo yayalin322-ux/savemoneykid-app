@@ -422,14 +422,7 @@ struct ProductImageView: View {
     var body: some View {
         Group {
             if catalog.showProductImages, let url = product.imageURL {
-                AsyncImage(url: url) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image.resizable().scaledToFill()
-                    default:
-                        placeholder
-                    }
-                }
+                CachedProductImage(url: url, iconSize: iconSize)
             } else {
                 placeholder
             }

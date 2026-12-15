@@ -40,9 +40,9 @@ struct CarrierView: View {
             hasPhoto = CarrierCode.widgetPhoto() != nil
             widgetStyle = CarrierCode.widgetStyle()
         }
-        .task(id: photoChoice) {
+        .onChange(of: photoChoice?.itemIdentifier) { _, _ in
             guard let photoChoice else { return }
-            await savePhoto(photoChoice)
+            Task { await savePhoto(photoChoice) }
         }
         .alert("在主畫面顯示條碼？", isPresented: $confirmDisplay) {
             Button("取消", role: .cancel) {}
@@ -139,7 +139,7 @@ struct CarrierView: View {
 
     private func savePhoto(_ item: PhotosPickerItem) async {
         do {
-            guard let data = try await item.loadTransferable(type: Data.self), data.count <= 25_000_000,
+            guard let data = try await item.loadTransferable(type: Data.self), !data.isEmpty, data.count <= 25_000_000,
                   let source = CGImageSourceCreateWithData(data as CFData, nil),
                   let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                     kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -148,20 +148,20 @@ struct CarrierView: View {
                   ] as CFDictionary),
                   let jpeg = UIImage(cgImage: thumb).jpegData(compressionQuality: 0.8)
             else {
-                if !Task.isCancelled, photoChoice == item {
+                if !Task.isCancelled, photoChoice?.itemIdentifier == item.itemIdentifier {
                     problem = "讀不到這張照片，請試試較小的靜態照片。"
                     photoChoice = nil
                 }
                 return
             }
-            guard !Task.isCancelled, photoChoice == item else { return }
+            guard !Task.isCancelled, photoChoice?.itemIdentifier == item.itemIdentifier else { return }
             try CarrierCode.setWidgetPhoto(jpeg)
             hasPhoto = true
             problem = nil
             photoChoice = nil
             WidgetCenter.shared.reloadTimelines(ofKind: CarrierCode.widgetKind)
         } catch {
-            guard !Task.isCancelled, photoChoice == item else { return }
+            guard !Task.isCancelled, photoChoice?.itemIdentifier == item.itemIdentifier else { return }
             problem = "沒有儲存照片，請再試一次。"
             photoChoice = nil
         }

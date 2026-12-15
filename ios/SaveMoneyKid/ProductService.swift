@@ -206,3 +206,112 @@ final class PriceAlertStore: ObservableObject {
         }
     }
 }
+
+// MARK: - 網站好康日曆（與網站 /events 同一個 API）
+struct APIEventList: Decodable { let events: [APIEvent]? }
+
+struct APIEvent: Decodable {
+    let badge: String?
+    let eventDate: String?
+    let title: String?
+    let summary: String?
+    let content: String?
+}
+
+struct SiteEvent: Identifiable, Hashable {
+    let id: String
+    var badge: String
+    var dateText: String
+    var title: String
+    var summary: String
+    var content: String
+    var date: Date?
+}
+
+enum EventMapping {
+    static func map(_ api: APIEvent) -> SiteEvent? {
+        guard let title = api.title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty else { return nil }
+        let dateText = api.eventDate?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return SiteEvent(id: title + "|" + dateText,
+                         badge: api.badge ?? "活動情報",
+                         dateText: dateText,
+                         title: title,
+                         summary: api.summary ?? "",
+                         content: api.content ?? "",
+                         date: parse(dateText))
+    }
+
+    /// 接受 2026-12-20、2026/12/20、2026.12.20、2026年12月20日、12/20、12月20日 等寫法。
+    static func parse(_ text: String) -> Date? {
+        let trimmed = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(24))
+        guard !trimmed.isEmpty else { return nil }
+        let calendar = Calendar.current
+        for format in ["yyyy-MM-dd", "yyyy/MM/dd", "yyyy.MM.dd", "yyyy年M月d日"] {
+            let formatter = DateFormatter()
+            formatter.calendar = calendar
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.dateFormat = format
+            if let date = formatter.date(from: trimmed) { return date }
+        }
+        for format in ["M/d", "MM/dd", "M月d日"] {
+            let formatter = DateFormatter()
+            formatter.calendar = calendar
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.dateFormat = format
+            if let date = formatter.date(from: trimmed) {
+                var comps = calendar.dateComponents([.month, .day], from: date)
+                comps.year = calendar.component(.year, from: Date())
+                return calendar.date(from: comps)
+            }
+        }
+        return nil
+    }
+}
+
+@MainActor
+final class EventStore: ObservableObject {
+    enum State: Equatable { case idle, loading, ready, failed }
+
+    @Published private(set) var events: [SiteEvent] = []
+    @Published private(set) var state: State = .idle
+
+    static let endpoint = URL(string: "https://deals.yayalin.com/api/public/events")!
+    static let refreshInterval: TimeInterval = 3600
+    private let cacheURL: URL
+    private var lastFetch: Date?
+
+    init() {
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSTemporaryDirectory())
+        cacheURL = caches.appendingPathComponent("smk-events-cache.json")
+        if let data = try? Data(contentsOf: cacheURL),
+           let decoded = try? JSONDecoder().decode(APIEventList.self, from: data) {
+            events = (decoded.events ?? []).compactMap(EventMapping.map)
+            if !events.isEmpty { state = .ready }
+        }
+    }
+
+    func loadIfNeeded() async {
+        if let lastFetch, Date().timeIntervalSince(lastFetch) < Self.refreshInterval { return }
+        await refresh()
+    }
+
+    func refresh() async {
+        state = .loading
+        do {
+            var request = URLRequest(url: Self.endpoint)
+            request.timeoutInterval = 15
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                throw URLError(.badServerResponse)
+            }
+            let decoded = try JSONDecoder().decode(APIEventList.self, from: data)
+            events = (decoded.events ?? []).compactMap(EventMapping.map)
+            try? data.write(to: cacheURL, options: .atomic)
+            lastFetch = Date()
+            state = .ready
+        } catch {
+            state = events.isEmpty ? .failed : .ready
+        }
+    }
+}

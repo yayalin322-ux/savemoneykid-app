@@ -8,6 +8,7 @@ private struct CatalogDestinations: ViewModifier {
         content
             .navigationDestination(for: Product.self) { ProductDetailView(product: $0) }
             .navigationDestination(for: PriceAlertRoute.self) { PriceAlertPreview(product: $0.product) }
+            .navigationDestination(for: SiteEvent.self) { SiteEventDetailView(event: $0) }
             .navigationDestination(for: CatalogRoute.self) { route in
                 switch route {
                 case .search: CatalogSearchView()

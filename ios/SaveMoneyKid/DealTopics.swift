@@ -64,8 +64,10 @@ struct DealTopicEntries: View {
 struct DealTopicView: View {
     let topic: DealTopic
     @EnvironmentObject private var catalog: CatalogStore
+    @EnvironmentObject private var events: EventStore
     @State private var campaign: String?
     @State private var selectedDay: Int?
+    @State private var monthOffset = 0
 
     private var campaigns: [String] {
         let counts = catalog.products.reduce(into: [String: Int]()) { $0[$1.category, default: 0] += 1 }
@@ -124,19 +126,40 @@ struct DealTopicView: View {
         }
     }
 
+    // 與網站 /events 同一個 API：優惠碼、買一送一等檔期，照日期標在月曆上。
     private var calendarView: some View {
         let calendar = Calendar.current
-        let month = Date()
+        let month = calendar.date(byAdding: .month, value: monthOffset, to: .now) ?? .now
         let days = calendar.range(of: .day, in: .month, for: month)?.count ?? 30
         let firstWeekday = calendar.component(.weekday, from: calendar.date(from: calendar.dateComponents([.year, .month], from: month)) ?? month)
-        let eventDays: Set<Int> = Set(catalog.products.flatMap { product in
-            product.priceEvents.compactMap { event in
-                calendar.isDate(event.date, equalTo: month, toGranularity: .month)
-                    ? calendar.component(.day, from: event.date) : nil
-            }
+        let monthEvents = events.events.filter {
+            $0.date.map { calendar.isDate($0, equalTo: month, toGranularity: .month) } ?? false
+        }
+        let eventDays: Set<Int> = Set(monthEvents.compactMap {
+            $0.date.map { calendar.component(.day, from: $0) }
         })
         return VStack(alignment: .leading, spacing: 13) {
-            Text(month, format: .dateTime.year().month()).font(SMKFont.heading(18))
+            HStack {
+                Button { monthOffset -= 1 } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }
+                    .accessibilityLabel("上個月")
+                Spacer()
+                Text(month, format: .dateTime.year().month()).font(SMKFont.heading(18))
+                Spacer()
+                Button { monthOffset += 1 } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }
+                    .accessibilityLabel("下個月")
+            }
+            if events.state == .loading && events.events.isEmpty {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("正在同步網站的優惠檔期…").font(SMKFont.body(14))
+                }
+            } else if events.state == .failed && events.events.isEmpty {
+                HStack {
+                    Text("連不上優惠資料。").font(SMKFont.body(14))
+                    Spacer()
+                    Button("重試") { Task { await events.refresh() } }.frame(minHeight: 44)
+                }
+            }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 18), spacing: 2), count: 7), spacing: 3) {
                 ForEach(["日", "一", "二", "三", "四", "五", "六"], id: \.self) { Text($0).font(SMKFont.caption()) }
                 ForEach(0..<(firstWeekday - 1), id: \.self) { _ in
@@ -150,38 +173,54 @@ struct DealTopicView: View {
                             .background(selectedDay == date ? SMKColor.yellow : (hasEvent ? SMKColor.peach : .clear),
                                         in: RoundedRectangle(cornerRadius: 8))
                     }.buttonStyle(.plain)
-                        .accessibilityLabel(hasEvent ? "\(date) 日，有價格紀錄" : "\(date) 日")
+                        .accessibilityLabel(hasEvent ? "\(date) 日，有優惠活動" : "\(date) 日")
                         .accessibilityAddTraits(selectedDay == date ? .isSelected : [])
                 }
             }
-            Text("有底色的日期有價格紀錄。黃色是目前選取的日期。")
+            Text("有底色的日期有優惠活動（與網站日曆同一來源）。黃色是目前選取的日期。")
                 .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
             if let selectedDay {
-                Text("\(selectedDay) 日的價格紀錄").font(SMKFont.heading(17))
-                let matches = catalog.products.filter { product in
-                    product.priceEvents.contains { calendar.component(.day, from: $0.date) == selectedDay && calendar.isDate($0.date, equalTo: month, toGranularity: .month) }
+                Text("\(selectedDay) 日的優惠").font(SMKFont.heading(17))
+                let matches = monthEvents.filter {
+                    $0.date.map { calendar.component(.day, from: $0) == selectedDay } ?? false
                 }
-                if matches.isEmpty { Text("這天沒有價格紀錄。") }
-                ForEach(matches) { product in
-                    let dayEvents = product.priceEvents.filter { calendar.component(.day, from: $0.date) == selectedDay }
-                    NavigationLink(value: product) {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(product.name).font(SMKFont.body(14, weight: .bold)).lineLimit(2)
-                                Text(product.category).font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
-                            }
-                            Spacer(minLength: 8)
-                            if let latest = dayEvents.last {
-                                Text("NT$\(latest.price.formatted())").font(SMKFont.body(14, weight: .bold))
-                                    .foregroundStyle(SMKColor.coral)
-                            }
-                        }.frame(minHeight: 44).padding(.horizontal, 11).hardCard(radius: 12)
-                    }.buttonStyle(.plain)
+                if matches.isEmpty { Text("這天沒有優惠活動。") }
+                ForEach(matches) { event in
+                    NavigationLink(value: event) { eventRow(event) }.buttonStyle(.plain)
                 }
             } else {
-                Text("點一個日期看當天的價格紀錄。").font(SMKFont.caption(13)).foregroundStyle(SMKColor.inkMuted)
+                Text("點一個日期看當天的優惠。").font(SMKFont.caption(13)).foregroundStyle(SMKColor.inkMuted)
+            }
+            let upcoming = events.events.filter {
+                guard let day = $0.date else { return true }
+                return day >= calendar.startOfDay(for: .now)
+            }
+            if !upcoming.isEmpty {
+                Text("近期檔期").font(SMKFont.heading(17)).padding(.top, 4)
+                ForEach(upcoming.prefix(8)) { event in
+                    NavigationLink(value: event) { eventRow(event) }.buttonStyle(.plain)
+                }
+            }
+            if events.events.isEmpty && events.state == .ready {
+                Text("網站目前還沒有公布優惠檔期。").font(SMKFont.body(14)).foregroundStyle(SMKColor.inkMuted)
             }
         }
+    }
+
+    private func eventRow(_ event: SiteEvent) -> some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(event.badge).font(SMKFont.caption()).foregroundStyle(SMKColor.coral)
+                Text(event.title).font(SMKFont.body(14, weight: .bold)).lineLimit(2)
+                if !event.dateText.isEmpty {
+                    Text(event.dateText).font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+                }
+            }
+            Spacer(minLength: 8)
+            Image(systemName: "chevron.right").font(.system(size: 12)).accessibilityHidden(true)
+        }
+        .frame(minHeight: 44).padding(.horizontal, 11).padding(.vertical, 4)
+        .hardCard(radius: 12).foregroundStyle(SMKColor.ink)
     }
 
     private func productList(_ products: [Product], emptyText: String) -> some View {
@@ -192,5 +231,42 @@ struct DealTopicView: View {
                 NavigationLink(value: product) { ProductCard(product: product) }.buttonStyle(.plain)
             }
         }
+    }
+}
+
+
+struct SiteEventDetailView: View {
+    let event: SiteEvent
+
+    private var plainContent: String {
+        event.content
+            .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(event.badge).font(SMKFont.caption(13)).foregroundStyle(SMKColor.coral)
+                Text(event.title).font(SMKFont.heading(21))
+                if !event.dateText.isEmpty {
+                    Label(event.dateText, systemImage: "calendar")
+                        .font(SMKFont.body(14)).foregroundStyle(SMKColor.inkMuted)
+                }
+                if !event.summary.isEmpty {
+                    Text(event.summary).font(SMKFont.body(15, weight: .semibold))
+                        .padding(12).hardCard(fill: SMKColor.peach)
+                }
+                if !plainContent.isEmpty {
+                    Text(plainContent).font(SMKFont.body(14))
+                }
+            }
+            .foregroundStyle(SMKColor.ink)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16).padding(.bottom, 24)
+        }
+        .background(SMKColor.paper.ignoresSafeArea())
+        .navigationTitle("優惠詳情").navigationBarTitleDisplayMode(.inline)
+        .catalogShortcuts()
     }
 }

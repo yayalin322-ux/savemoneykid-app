@@ -8,6 +8,7 @@ struct SaveMoneyKidApp: App {
     @StateObject private var store = LocalStore()
     @StateObject private var catalog = CatalogStore()
     @StateObject private var priceAlerts = PriceAlertStore.shared
+    @StateObject private var events = EventStore()
     @StateObject private var router = DeepLinkRouter.shared
     @State private var showCarrierDuringOnboarding = false
 
@@ -48,7 +49,11 @@ struct SaveMoneyKidApp: App {
             .environmentObject(store)
             .environmentObject(catalog)
             .environmentObject(priceAlerts)
-            .task { await catalog.loadIfNeeded() }
+            .environmentObject(events)
+            .task {
+                await catalog.loadIfNeeded()
+                await events.loadIfNeeded()
+            }
             .environment(\.colorScheme, .light) // 網站風格以亮色紙底為主
             .onOpenURL { url in
                 router.handle(url)

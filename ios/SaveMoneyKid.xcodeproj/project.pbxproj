@@ -18,6 +18,7 @@
 		ABABF0649BCDB8FBA580A84C /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DF46200E0542EDB71820005 /* SettingsView.swift */; };
 		F07882CD33794324B5CB2FB9 /* LocalStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E07A078A554D045ED4448EA /* LocalStore.swift */; };
 		BEB77871ED59347C09734047 /* ProductService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DAC53F18F1C815A857C2658 /* ProductService.swift */; };
+		D2B394E0B20EBD8D4E89D20F /* ImageCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE16F107B303B276DC0A9F5D /* ImageCache.swift */; };
 		BD52E560A75053EA33D52949 /* ExpenseViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8274A9188F69A73CFD67F5D /* ExpenseViews.swift */; };
 		5FDFDFA1127AE965E16B37BD /* CartView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10D985A7637D07039F2BA854 /* CartView.swift */; };
 		0206EE53FD0CFB52B0FB5A11 /* CatalogNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7D7AC5609857E862FA415E3 /* CatalogNavigation.swift */; };
@@ -65,6 +66,7 @@
 		0DF46200E0542EDB71820005 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		4E07A078A554D045ED4448EA /* LocalStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalStore.swift; sourceTree = "<group>"; };
 		3DAC53F18F1C815A857C2658 /* ProductService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductService.swift; sourceTree = "<group>"; };
+		AE16F107B303B276DC0A9F5D /* ImageCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageCache.swift; sourceTree = "<group>"; };
 		E8274A9188F69A73CFD67F5D /* ExpenseViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExpenseViews.swift; sourceTree = "<group>"; };
 		10D985A7637D07039F2BA854 /* CartView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CartView.swift; sourceTree = "<group>"; };
 		B7D7AC5609857E862FA415E3 /* CatalogNavigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogNavigation.swift; sourceTree = "<group>"; };
@@ -120,6 +122,7 @@
 				0DF46200E0542EDB71820005 /* SettingsView.swift */,
 				4E07A078A554D045ED4448EA /* LocalStore.swift */,
 				3DAC53F18F1C815A857C2658 /* ProductService.swift */,
+				AE16F107B303B276DC0A9F5D /* ImageCache.swift */,
 				E8274A9188F69A73CFD67F5D /* ExpenseViews.swift */,
 				10D985A7637D07039F2BA854 /* CartView.swift */,
 				B7D7AC5609857E862FA415E3 /* CatalogNavigation.swift */,
@@ -257,6 +260,7 @@
 				ABABF0649BCDB8FBA580A84C /* SettingsView.swift in Sources */,
 				F07882CD33794324B5CB2FB9 /* LocalStore.swift in Sources */,
 				BEB77871ED59347C09734047 /* ProductService.swift in Sources */,
+				D2B394E0B20EBD8D4E89D20F /* ImageCache.swift in Sources */,
 				BD52E560A75053EA33D52949 /* ExpenseViews.swift in Sources */,
 				5FDFDFA1127AE965E16B37BD /* CartView.swift in Sources */,
 				0206EE53FD0CFB52B0FB5A11 /* CatalogNavigation.swift in Sources */,
@@ -315,13 +319,13 @@
 				CODE_SIGN_ENTITLEMENTS = SaveMoneyKid/SaveMoneyKid.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 12;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				INFOPLIST_FILE = SaveMoneyKid/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 0.5.1;
+				MARKETING_VERSION = 0.5.3;
 				PRODUCT_BUNDLE_IDENTIFIER = tw.savemoneykid.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -341,13 +345,13 @@
 				CODE_SIGN_ENTITLEMENTS = SaveMoneyKidWidget/SaveMoneyKidWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 12;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				INFOPLIST_FILE = SaveMoneyKidWidget/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 0.5.1;
+				MARKETING_VERSION = 0.5.3;
 				PRODUCT_BUNDLE_IDENTIFIER = tw.savemoneykid.app.widget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -386,12 +390,12 @@
 				CODE_SIGN_ENTITLEMENTS = SaveMoneyKid/SaveMoneyKid.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 12;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				INFOPLIST_FILE = SaveMoneyKid/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 0.5.1;
+				MARKETING_VERSION = 0.5.3;
 				PRODUCT_BUNDLE_IDENTIFIER = tw.savemoneykid.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -411,12 +415,12 @@
 				CODE_SIGN_ENTITLEMENTS = SaveMoneyKidWidget/SaveMoneyKidWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 12;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				INFOPLIST_FILE = SaveMoneyKidWidget/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 0.5.1;
+				MARKETING_VERSION = 0.5.3;
 				PRODUCT_BUNDLE_IDENTIFIER = tw.savemoneykid.app.widget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
