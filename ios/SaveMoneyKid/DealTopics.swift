@@ -1,25 +1,29 @@
 import SwiftUI
 
+// MARK: - 逛好康主題入口（全部接正式商品 API 資料，無範例內容）
 enum DealTopic: String, CaseIterable, Codable, Identifiable {
-    case campaigns = "優惠活動", outings = "吃喝玩樂", calendar = "好康日曆"
-    case guide = "攻略教學", expiring = "快到期專區"
+    case campaigns = "優惠活動"
+    case drops = "降價排行"
+    case lows = "歷史低點"
+    case calendar = "好康日曆"
+    case newest = "最新收錄"
     var id: String { rawValue }
     var subtitle: String {
         switch self {
-        case .campaigns: return "折扣碼、買一送一"
-        case .outings: return "外送、餐飲與玩樂"
-        case .calendar: return "按日期看優惠"
-        case .guide: return "看條件與使用方式"
-        case .expiring: return "先看最早到期的"
+        case .campaigns: return "依酷澎活動分類逛"
+        case .drops: return "較 30 天高點降最多"
+        case .lows: return "現在就是紀錄最低價"
+        case .calendar: return "按日期看價格變動"
+        case .newest: return "近期新收錄的商品"
         }
     }
     var icon: String {
         switch self {
         case .campaigns: return "gift"
-        case .outings: return "fork.knife"
+        case .drops: return "arrow.down.right"
+        case .lows: return "chart.line.downtrend.xyaxis"
         case .calendar: return "calendar"
-        case .guide: return "book"
-        case .expiring: return "clock"
+        case .newest: return "sparkle"
         }
     }
 }
@@ -57,51 +61,38 @@ struct DealTopicEntries: View {
     }
 }
 
-private struct SampleOffer: Identifiable {
-    var id: String { title }
-    let title: String
-    let category: String
-    let format: String
-    let detail: String
-    let endDay: Int
-
-    static let sample = [
-        SampleOffer(title: "指定飲品買一送一", category: "餐飲", format: "買一送一", detail: "示意：同品項、同尺寸；每人限用一組。", endDay: 12),
-        SampleOffer(title: "晚餐外送滿額折抵", category: "外送", format: "折扣碼", detail: "示意：限指定店家與時段，運費另計。沒有可使用的折扣碼。", endDay: 14),
-        SampleOffer(title: "展覽早鳥票", category: "玩樂", format: "限時檔期", detail: "示意：指定場次及入場日期，名額有限。", endDay: 16)
-    ]
-}
-
 struct DealTopicView: View {
     let topic: DealTopic
-    @State private var day = 12
-    @State private var outing = "全部"
+    @EnvironmentObject private var catalog: CatalogStore
+    @State private var campaign: String?
+    @State private var selectedDay: Int?
+
+    private var campaigns: [String] {
+        let counts = catalog.products.reduce(into: [String: Int]()) { $0[$1.category, default: 0] += 1 }
+        return counts.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }.map(\.key)
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 15) {
-                Label("活動、條件與日期為範例，沒有可領取或使用的優惠。", systemImage: "info.circle")
+                Text("商品與價格每小時由本站同步，實際以酷澎頁面為準。")
                     .font(SMKFont.caption(13)).frame(maxWidth: .infinity, alignment: .leading)
                     .padding(12).hardCard(fill: SMKColor.peach)
                 switch topic {
-                case .campaigns:
-                    ForEach(SampleOffer.sample) { offer in card(offer, tag: offer.format) }
-                case .outings:
-                    Picker("類型", selection: $outing) {
-                        ForEach(["全部", "外送", "餐飲", "玩樂"], id: \.self) { Text($0).tag($0) }
-                    }.pickerStyle(.segmented)
-                    ForEach(SampleOffer.sample.filter { outing == "全部" || $0.category == outing }) { offer in
-                        card(offer, tag: offer.category)
-                    }
-                case .calendar:
-                    calendar
-                case .guide:
-                    guide
-                case .expiring:
-                    Text("依示意截止時間排序").font(SMKFont.heading(18))
-                    ForEach(SampleOffer.sample.sorted { $0.endDay < $1.endDay }) { offer in
-                        card(offer, tag: offer.category, deadline: true)
-                    }
+                case .campaigns: campaignView
+                case .drops:
+                    productList(catalog.products.filter { $0.dropFromHighPercent > 0 }
+                        .sorted { $0.dropFromHighPercent > $1.dropFromHighPercent },
+                        emptyText: "目前沒有低於 30 天高點的商品。")
+                case .lows:
+                    productList(catalog.products.filter(\.isHistoryLow)
+                        .sorted { $0.price < $1.price },
+                        emptyText: "目前沒有處於歷史低點的商品。")
+                case .calendar: calendarView
+                case .newest:
+                    productList(catalog.products.filter(\.isNew)
+                        .sorted { ($0.lastPriceCheckedAt ?? .distantPast) > ($1.lastPriceCheckedAt ?? .distantPast) },
+                        emptyText: "目前沒有新收錄的商品。")
                 }
             }
             .foregroundStyle(SMKColor.ink)
@@ -112,62 +103,94 @@ struct DealTopicView: View {
         .catalogShortcuts()
     }
 
-    private func card(_ offer: SampleOffer, tag: String, deadline: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Text(tag).font(SMKFont.caption(13)).foregroundStyle(SMKColor.coral)
-            Text(offer.title).font(SMKFont.heading(18))
-            Text(offer.detail).font(SMKFont.body(14)).foregroundStyle(SMKColor.inkMuted)
-            if deadline {
-                Text("示意期限：\(offer.endDay) 日 23:59").font(SMKFont.caption(13)).foregroundStyle(SMKColor.coral)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading).padding(14).hardCard()
-    }
-
-    private var calendar: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            Text("示意月份").font(SMKFont.heading(18))
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 18), spacing: 2), count: 7), spacing: 3) {
-                ForEach(["日", "一", "二", "三", "四", "五", "六"], id: \.self) { Text($0).font(SMKFont.caption()) }
-                ForEach(-1...30, id: \.self) { date in
-                    if date < 1 {
-                        Color.clear.frame(height: 40).accessibilityHidden(true)
-                    } else {
-                        let hasOffer = SampleOffer.sample.contains { $0.endDay == date }
-                        Button { day = date } label: {
-                            Text("\(date)").font(SMKFont.caption(14))
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .background(day == date ? SMKColor.yellow : (hasOffer ? SMKColor.peach : .clear), in: RoundedRectangle(cornerRadius: 8))
-                        }.buttonStyle(.plain)
-                            .accessibilityLabel(hasOffer ? "\(date) 日，有範例優惠到期" : "\(date) 日")
-                            .accessibilityAddTraits(day == date ? .isSelected : [])
-                    }
+    private var campaignView: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("選一個活動").font(SMKFont.heading(18))
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], spacing: 8) {
+                ForEach(campaigns, id: \.self) { name in
+                    Button { campaign = campaign == name ? nil : name } label: {
+                        Text(name).font(SMKFont.body(13, weight: .semibold)).lineLimit(2)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(campaign == name ? SMKColor.yellow : SMKColor.card, in: RoundedRectangle(cornerRadius: 10))
+                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(SMKColor.ink, lineWidth: 1.5))
+                    }.buttonStyle(.plain)
+                        .accessibilityAddTraits(campaign == name ? .isSelected : [])
                 }
             }
-            Text("有底色的日期有範例活動到期。黃色是目前選取的日期。")
-                .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
-            Text("\(day) 日到期").font(SMKFont.heading(17))
-            let matches = SampleOffer.sample.filter { $0.endDay == day }
-            if matches.isEmpty { Text("這天沒有範例活動到期。") }
-            ForEach(matches) { offer in card(offer, tag: offer.category) }
+            if let campaign {
+                productList(catalog.products.filter { $0.category == campaign },
+                            emptyText: "這個活動目前沒有商品。")
+            }
         }
     }
 
-    private var guide: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            Text("信用卡回饋怎麼登錄？").font(SMKFont.heading(21))
-            Text("各銀行規則不同，消費前請以活動辦法為準。這裡不會要求輸入卡號。")
-                .font(SMKFont.body(14))
-            step("1. 確認資格", "核對卡別、通路、最低金額與名額限制。")
-            step("2. 到發卡機構登錄", "由發卡機構的官方網站或 App 登錄。")
-            step("3. 核對回饋", "消費後確認交易是否符合條件，以及回饋何時入帳。")
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(14).hardCard()
+    private var calendarView: some View {
+        let calendar = Calendar.current
+        let month = Date()
+        let days = calendar.range(of: .day, in: .month, for: month)?.count ?? 30
+        let firstWeekday = calendar.component(.weekday, from: calendar.date(from: calendar.dateComponents([.year, .month], from: month)) ?? month)
+        let eventDays: Set<Int> = Set(catalog.products.flatMap { product in
+            product.priceEvents.compactMap { event in
+                calendar.isDate(event.date, equalTo: month, toGranularity: .month)
+                    ? calendar.component(.day, from: event.date) : nil
+            }
+        })
+        return VStack(alignment: .leading, spacing: 13) {
+            Text(month, format: .dateTime.year().month()).font(SMKFont.heading(18))
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 18), spacing: 2), count: 7), spacing: 3) {
+                ForEach(["日", "一", "二", "三", "四", "五", "六"], id: \.self) { Text($0).font(SMKFont.caption()) }
+                ForEach(0..<(firstWeekday - 1), id: \.self) { _ in
+                    Color.clear.frame(height: 40).accessibilityHidden(true)
+                }
+                ForEach(1...days, id: \.self) { date in
+                    let hasEvent = eventDays.contains(date)
+                    Button { selectedDay = date } label: {
+                        Text("\(date)").font(SMKFont.caption(14))
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(selectedDay == date ? SMKColor.yellow : (hasEvent ? SMKColor.peach : .clear),
+                                        in: RoundedRectangle(cornerRadius: 8))
+                    }.buttonStyle(.plain)
+                        .accessibilityLabel(hasEvent ? "\(date) 日，有價格紀錄" : "\(date) 日")
+                        .accessibilityAddTraits(selectedDay == date ? .isSelected : [])
+                }
+            }
+            Text("有底色的日期有價格紀錄。黃色是目前選取的日期。")
+                .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+            if let selectedDay {
+                Text("\(selectedDay) 日的價格紀錄").font(SMKFont.heading(17))
+                let matches = catalog.products.filter { product in
+                    product.priceEvents.contains { calendar.component(.day, from: $0.date) == selectedDay && calendar.isDate($0.date, equalTo: month, toGranularity: .month) }
+                }
+                if matches.isEmpty { Text("這天沒有價格紀錄。") }
+                ForEach(matches) { product in
+                    let dayEvents = product.priceEvents.filter { calendar.component(.day, from: $0.date) == selectedDay }
+                    NavigationLink(value: product) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(product.name).font(SMKFont.body(14, weight: .bold)).lineLimit(2)
+                                Text(product.category).font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+                            }
+                            Spacer(minLength: 8)
+                            if let latest = dayEvents.last {
+                                Text("NT$\(latest.price.formatted())").font(SMKFont.body(14, weight: .bold))
+                                    .foregroundStyle(SMKColor.coral)
+                            }
+                        }.frame(minHeight: 44).padding(.horizontal, 11).hardCard(radius: 12)
+                    }.buttonStyle(.plain)
+                }
+            } else {
+                Text("點一個日期看當天的價格紀錄。").font(SMKFont.caption(13)).foregroundStyle(SMKColor.inkMuted)
+            }
+        }
     }
 
-    private func step(_ title: String, _ detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(SMKFont.heading(16))
-            Text(detail).font(SMKFont.body(14)).foregroundStyle(SMKColor.inkMuted)
+    private func productList(_ products: [Product], emptyText: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("\(products.count) 項商品").font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+            if products.isEmpty { Text(emptyText).font(SMKFont.body(15, weight: .semibold)) }
+            ForEach(products) { product in
+                NavigationLink(value: product) { ProductCard(product: product) }.buttonStyle(.plain)
+            }
         }
     }
 }

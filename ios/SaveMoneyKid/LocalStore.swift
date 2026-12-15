@@ -2,10 +2,34 @@ import Foundation
 import Combine
 
 enum ExpenseCategory: String, Codable, CaseIterable, Identifiable {
-    case breakfast = "早餐", drinks = "飲料", food = "其他飲食"
-    case transit = "車資", supplies = "日用品", other = "其他"
+    // 既有 case 的 rawValue 不可改動,舊紀錄靠它解碼。
+    case breakfast = "早餐", lunch = "午餐", dinner = "晚餐"
+    case drinks = "飲料", snack = "點心", food = "其他飲食"
+    case transit = "車資", travel = "旅遊", telecom = "通訊"
+    case shopping = "購物", supplies = "日用品", home = "居家"
+    case entertainment = "娛樂", medical = "醫療", education = "教育"
+    case social = "人情", investment = "投資", other = "其他"
 
     var id: String { rawValue }
+
+    var icon: String {
+        switch self {
+        case .breakfast, .lunch, .dinner: return "fork.knife"
+        case .drinks: return "cup.and.saucer"
+        case .snack, .food: return "birthday.cake"
+        case .transit: return "bus"
+        case .travel: return "airplane"
+        case .telecom: return "iphone"
+        case .shopping: return "bag"
+        case .supplies, .home: return "house"
+        case .entertainment: return "gamecontroller"
+        case .medical: return "cross.case"
+        case .education: return "book"
+        case .social: return "gift"
+        case .investment: return "chart.line.uptrend.xyaxis"
+        case .other: return "ellipsis.circle"
+        }
+    }
 }
 
 struct Expense: Identifiable, Codable {
@@ -116,23 +140,5 @@ final class LocalStore: ObservableObject {
         data = next
         storageProblem = nil
         return true
-    }
-}
-
-/// 分享內容只含公開商品欄位：名稱、分類、目前價格。
-/// 不含購買連結、帳本、載具或任何個人資料。
-struct DealShare {
-    let name: String
-    let category: String
-    let price: Int
-
-    init(product: Product) {
-        name = product.name
-        category = product.category
-        price = product.price
-    }
-
-    var text: String {
-        "省錢屁孩日記｜好康分享\n\(name)\n分類：\(category)\n目前價格：NT$\(price.formatted())（以酷澎頁面為準）\n這則分享不含購買連結。"
     }
 }

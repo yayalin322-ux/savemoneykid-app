@@ -45,6 +45,11 @@ enum CatalogMapping {
         guard let price = api.currentPrice, price > 0 else { return nil }
         let points = (api.sparkline30d ?? []).sorted { ($0.recordedAt ?? "") < ($1.recordedAt ?? "") }
         let history = points.compactMap(\.price).filter { $0 > 0 }
+        let events = points.compactMap { point -> PriceEvent? in
+            guard let price = point.price, price > 0,
+                  let raw = point.recordedAt, let date = iso.date(from: raw) else { return nil }
+            return PriceEvent(date: date, price: price)
+        }
         let average = history.isEmpty ? price : history.reduce(0, +) / history.count
         return Product(
             id: String(api.id),
@@ -60,7 +65,8 @@ enum CatalogMapping {
             priceHistory: history.isEmpty ? [price] : history,
             affiliateURL: api.affiliateUrl.flatMap { URL(string: $0) }.flatMap { $0.scheme == "https" ? $0 : nil },
             imageURL: api.imageUrl.flatMap { URL(string: $0) }.flatMap { $0.scheme == "https" ? $0 : nil },
-            lastPriceCheckedAt: api.lastPriceCheckedAt.flatMap { iso.date(from: $0) }
+            lastPriceCheckedAt: api.lastPriceCheckedAt.flatMap { iso.date(from: $0) },
+            priceEvents: events
         )
     }
 }

@@ -1,4 +1,5 @@
 import SwiftUI
+import Charts
 
 struct ExpenseDraft: Identifiable {
     let id = UUID()
@@ -57,7 +58,7 @@ struct ExpenseEditor: View {
                                     category = choice
                                     amountFocused = false
                                 } label: {
-                                    Text(choice.rawValue)
+                                    Label(choice.rawValue, systemImage: choice.icon)
                                         .font(SMKFont.body(14, weight: .semibold))
                                         .frame(maxWidth: .infinity, minHeight: 44)
                                         .background(category == choice ? SMKColor.yellow : SMKColor.muted, in: Capsule())
@@ -198,6 +199,7 @@ struct LedgerView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     ExpenseShortcut(showLedger: nil)
+                    SwipeExpenseCard()
                     if let problem = store.storageProblem {
                         Text(problem).font(SMKFont.caption()).foregroundStyle(SMKColor.coral)
                     }
@@ -261,6 +263,25 @@ struct LedgerView: View {
             }
             Text(monthOffset == 0 ? "本月總覽" : "月總覽").font(SMKFont.heading(16))
             Text("NT$\(total.formatted())").font(SMKFont.title(30)).foregroundStyle(SMKColor.coral)
+            let daily = entries.reduce(into: [Int: Int]()) { result, entry in
+                result[Calendar.current.component(.day, from: entry.date), default: 0] += entry.amount
+            }.sorted { $0.key < $1.key }
+            if !daily.isEmpty {
+                Text("每日支出").font(SMKFont.heading(15))
+                Chart {
+                    ForEach(daily, id: \.key) { day, amount in
+                        BarMark(x: .value("日", day), y: .value("金額", amount))
+                            .foregroundStyle(SMKColor.coral)
+                    }
+                }
+                .frame(height: 140)
+                .accessibilityLabel("本月每日支出長條圖")
+            }
+            if entries.count > 1 {
+                let average = total / max(entries.count, 1)
+                Text("共 \(entries.count) 筆 · 平均每筆 NT$\(average.formatted())")
+                    .font(SMKFont.caption(13)).foregroundStyle(SMKColor.inkMuted)
+            }
             ForEach(ExpenseCategory.allCases) { category in
                 let amount = entries.filter { $0.category == category }.reduce(0) { $0 + $1.amount }
                 if amount > 0 {
@@ -275,5 +296,105 @@ struct LedgerView: View {
             }
         }
         .padding(14).hardCard()
+    }
+}
+
+
+// MARK: - 手勢記帳：輸入金額、點分類，把卡片向右滑出就存入
+struct SwipeExpenseCard: View {
+    @EnvironmentObject private var store: LocalStore
+    @State private var amount = ""
+    @State private var category: ExpenseCategory?
+    @State private var drag: CGFloat = 0
+    @State private var savedLabel: String?
+    @FocusState private var amountFocused: Bool
+
+    private var value: Int? { Expense.validAmount(amount) }
+    private var orderedCategories: [ExpenseCategory] {
+        guard let frequent = UserPreferences.load().quickExpenseCategory else { return ExpenseCategory.allCases }
+        return [frequent] + ExpenseCategory.allCases.filter { $0 != frequent }
+    }
+    private var ready: Bool { value != nil && category != nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("滑一下，記一筆").font(SMKFont.heading(16))
+            HStack(spacing: 10) {
+                Text("NT$").font(SMKFont.heading(15))
+                TextField("金額", text: $amount)
+                    .font(SMKFont.heading(22))
+                    .keyboardType(.numberPad)
+                    .focused($amountFocused)
+                    .accessibilityLabel("金額，台幣整數")
+                    .onChange(of: amount) { _, _ in savedLabel = nil }
+            }
+            .padding(.horizontal, 12).frame(minHeight: 48)
+            .background(SMKColor.card, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(SMKColor.ink, lineWidth: 1.5))
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(orderedCategories) { choice in
+                        Button {
+                            category = choice
+                            amountFocused = false
+                            savedLabel = nil
+                        } label: {
+                            Label(choice.rawValue, systemImage: choice.icon)
+                                .font(SMKFont.body(13, weight: .semibold))
+                                .padding(.horizontal, 12).frame(minHeight: 36)
+                                .background(category == choice ? SMKColor.yellow : SMKColor.muted, in: Capsule())
+                                .overlay(Capsule().strokeBorder(SMKColor.ink, lineWidth: 1.5))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(category == choice ? .isSelected : [])
+                    }
+                }.padding(.vertical, 2)
+            }
+            .scrollIndicators(.hidden)
+            swipeTarget
+            if let savedLabel {
+                Label(savedLabel, systemImage: "checkmark.circle.fill")
+                    .font(SMKFont.body(14, weight: .semibold)).foregroundStyle(SMKColor.coral)
+            }
+        }
+        .padding(14).hardCard()
+        .onAppear { category = orderedCategories.first }
+    }
+
+    private var swipeTarget: some View {
+        let label = ready
+            ? "向右滑出存入 \(category!.rawValue) NT$\(value!.formatted())"
+            : "先輸入金額、選好分類"
+        return ZStack {
+            RoundedRectangle(cornerRadius: 14)
+                .fill(ready ? SMKColor.yellow : SMKColor.muted)
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(SMKColor.ink, lineWidth: 1.5))
+            HStack {
+                Label(label, systemImage: "chevron.right.2")
+                    .font(SMKFont.body(14, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
+                Spacer()
+            }.padding(.horizontal, 14)
+        }
+        .frame(maxWidth: .infinity, minHeight: 54)
+        .offset(x: drag)
+        .gesture(
+            DragGesture()
+                .onChanged { gesture in
+                    drag = max(0, min(gesture.translation.width, 160))
+                }
+                .onEnded { gesture in
+                    if ready, gesture.translation.width > 110, let value, let category {
+                        if store.save(Expense(amount: value, category: category, note: "")) {
+                            savedLabel = "已存 NT$\(value.formatted()) · \(category.rawValue)"
+                            amount = ""
+                        }
+                        drag = 0
+                    } else {
+                        withAnimation(.spring(duration: 0.25)) { drag = 0 }
+                    }
+                }
+        )
+        .accessibilityLabel(label)
+        .accessibilityHint("向右滑動存入這筆支出")
     }
 }

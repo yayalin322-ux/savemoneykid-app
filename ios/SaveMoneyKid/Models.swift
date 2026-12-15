@@ -28,6 +28,11 @@ enum UserGoal: String, Codable, CaseIterable, Identifiable {
 }
 
 // MARK: 商品
+struct PriceEvent: Codable, Hashable {
+    var date: Date
+    var price: Int
+}
+
 struct Product: Identifiable, Codable, Hashable {
     let id: String
     var name: String
@@ -47,6 +52,13 @@ struct Product: Identifiable, Codable, Hashable {
     var imageURL: URL?
     /// API 上次查價時間。
     var lastPriceCheckedAt: Date?
+    /// 有日期的價格紀錄（舊到新），好康日曆用。
+    var priceEvents: [PriceEvent] = []
+
+    var dropFromHighPercent: Int {
+        guard highestPrice > 0 else { return 0 }
+        return max(0, Int((1.0 - Double(price) / Double(highestPrice)) * 100))
+    }
 
     var belowAveragePercent: Int {
         guard averagePrice > 0 else { return 0 }

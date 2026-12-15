@@ -1,16 +1,12 @@
 import SwiftUI
 import UIKit
-import CoreTransferable
-import UniformTypeIdentifiers
 
 struct ProductDetailView: View {
     let product: Product
     @EnvironmentObject private var store: LocalStore
     @EnvironmentObject private var catalog: CatalogStore
     @Environment(\.openURL) private var openURL
-    @State private var showShare = false
     private var quantity: Int { store.quantity(for: product.id) }
-    private var share: DealShare { DealShare(product: product) }
 
     var body: some View {
         ScrollView {
@@ -49,14 +45,17 @@ struct ProductDetailView: View {
                 if quantity > 0 {
                     Text("購物車內已有 \(quantity) 件").font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
                 }
-                Button { showShare = true } label: { Label("分享好康", systemImage: "square.and.arrow.up") }
+                if let url = product.affiliateURL {
+                    ShareLink(item: url) {
+                        Label("分享好康", systemImage: "square.and.arrow.up")
+                            .frame(maxWidth: .infinity)
+                    }
                     .buttonStyle(HardButtonStyle(fill: SMKColor.card))
+                }
                 if let url = product.affiliateURL {
                     Button { openURL(url) } label: {
                         HStack {
-                            Label("購買", systemImage: "bag")
-                            Spacer()
-                            Text("前往酷澎 · 分潤連結").font(SMKFont.caption(12))
+                            Label("前往購買", systemImage: "bag")
                         }.padding(.horizontal, 12)
                     }
                     .buttonStyle(HardButtonStyle())
@@ -92,9 +91,7 @@ struct ProductDetailView: View {
         .background(SMKColor.paper.ignoresSafeArea())
         .navigationTitle("商品詳情").navigationBarTitleDisplayMode(.inline)
         .catalogShortcuts()
-        .sheet(isPresented: $showShare) {
-            DealShareView(deal: share)
-        }
+
     }
 }
 
@@ -143,82 +140,6 @@ struct RecommendedProductsView: View {
     private func loadMore(after previousCount: Int) {
         guard previousCount == visibleCount else { return }
         visibleCount = min(previousCount + 2, candidates.count)
-    }
-}
-
-struct DealCardFile: Transferable {
-    let png: Data
-    static var transferRepresentation: some TransferRepresentation {
-        DataRepresentation(exportedContentType: .png) { $0.png }
-    }
-}
-
-@MainActor
-private struct DealShareView: View {
-    let deal: DealShare
-    @Environment(\.dismiss) private var dismiss
-    @State private var rendered: UIImage?
-    @State private var file: DealCardFile?
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    DealShareCard(deal: deal)
-                    Text("只分享商品名稱、分類與目前價格，不附購買連結、帳本資料或載具條碼。可用的分享方式由 iOS 顯示。")
-                        .font(SMKFont.body(14)).foregroundStyle(SMKColor.inkMuted)
-                    if let rendered, let file {
-                        ShareLink(item: file, preview: SharePreview("省錢屁孩日記｜好康分享", image: Image(uiImage: rendered))) {
-                            Label("分享圖片", systemImage: "square.and.arrow.up")
-                        }.buttonStyle(HardButtonStyle())
-                    }
-                    ShareLink(item: deal.text) {
-                        Label("分享文字", systemImage: "text.bubble")
-                    }.buttonStyle(HardButtonStyle(fill: SMKColor.card))
-                }.padding(16).padding(.bottom, 24)
-            }
-            .background(SMKColor.paper.ignoresSafeArea())
-            .navigationTitle("分享好康").navigationBarTitleDisplayMode(.inline)
-            .catalogShortcuts().catalogDestinations()
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("關閉") { dismiss() } }
-            }
-        }
-        .onAppear {
-            guard file == nil else { return }
-            let card = DealShareCard(deal: deal).frame(width: 340).padding(12).background(SMKColor.paper)
-            let renderer = ImageRenderer(content: card)
-            renderer.scale = 3
-            if let image = renderer.uiImage, let png = image.pngData() {
-                rendered = image
-                file = DealCardFile(png: png)
-            }
-        }
-    }
-}
-
-private struct DealShareCard: View {
-    let deal: DealShare
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("省錢屁孩日記｜好康分享")
-                .font(SMKFont.heading(17))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(13).background(SMKColor.yellow)
-            Rectangle().fill(SMKColor.ink).frame(height: 2)
-            VStack(alignment: .leading, spacing: 9) {
-                Text(deal.name).font(SMKFont.heading(19)).fixedSize(horizontal: false, vertical: true)
-                Text(deal.category).font(SMKFont.caption(14))
-                Text("目前價格 NT$\(deal.price.formatted())")
-                    .font(SMKFont.heading(21)).foregroundStyle(SMKColor.coral)
-                Text("價格以酷澎頁面為準，這張圖不含購買連結。")
-                    .font(SMKFont.caption(13)).foregroundStyle(SMKColor.inkMuted)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading).padding(14)
-        }
-        .foregroundStyle(SMKColor.ink)
-        .hardCard()
     }
 }
 
