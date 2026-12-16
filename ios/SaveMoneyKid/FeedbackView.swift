@@ -4,8 +4,12 @@ import Security
 
 // MARK: - 問題回報:分類＋描述 POST 到網站 API;receiptToken 存 Keychain,之後 App 內讀回覆
 // API 契約(問題回報 API v1,正式站 https://savemoneykid.yayalin.com):
-//   POST https://savemoneykid.yayalin.com/api/feedback  帶 Idempotency-Key(每筆草稿一個 UUID,重試沿用)
-//   body {content, category(bug/feedback/other), appVersion, platform(ios), clientTime, email(選填,登入時附上,收受理與回覆通知信)} → 201 {id, createdAt, receiptToken}
+//   POST /api/feedback  帶 Idempotency-Key(每筆草稿一個 UUID,重試沿用)
+//   body {content, category(bug/feedback/other), appVersion, platform(ios), clientTime}
+//   ※ 不送 email:登入的帳號改走短效回報會話(下方 session/google),伺服器自己認信箱。
+//   有有效回報會話時加 Authorization: Bearer <sessionToken>;匿名不加。
+//   401 invalid_feedback_session = 會話過期/無效,未寫入;刷新一次後用同 key 同草稿重試。
+//   POST /api/feedback/session/google {idToken} → {sessionToken, expiresIn:600, emailEligible}
 //   GET  /api/feedback/{id} 帶 Authorization: Bearer <receiptToken> → {id, status(new/replied), replies[]}
 //   錯誤一律 {error:{code,message}};404 = 尚未開放或收據無效
 
@@ -57,7 +61,38 @@ enum ReportVault {
     }
 }
 
-enum FeedbackError: Error { case notReady, failed }
+enum FeedbackError: Error { case notReady, failed, invalidSession, invalidGoogleToken, rateLimited, unavailable }
+
+/// 回報會話(短效):綁非 email 的登入識別(google:<sub>),登出或換帳號即失效。
+/// 整包(含 token)只存 Keychain;不是收據,不能讀回報;任何分支都不記錄 token。
+struct FeedbackSession: Codable {
+    let token: String
+    let expiry: Date
+    let emailEligible: Bool
+    /// 非 email 的帳號識別,例如 "google:<sub>"。
+    let accountKey: String
+}
+
+enum FeedbackSessionVault {
+    private static let service = "tw.savemoneykid.app.feedback"
+    private static let account = "session.v1"
+
+    static func current(for accountKey: String) -> FeedbackSession? {
+        guard let raw = TokenVault.load(service: service, account: account),
+              let data = raw.data(using: .utf8),
+              let session = try? JSONDecoder().decode(FeedbackSession.self, from: data),
+              session.expiry > .now, session.accountKey == accountKey else { return nil }
+        return session
+    }
+
+    static func save(_ session: FeedbackSession) {
+        guard let data = try? JSONEncoder().encode(session),
+              let raw = String(data: data, encoding: .utf8) else { return }
+        TokenVault.save(raw, service: service, account: account)
+    }
+
+    static func clear() { TokenVault.clear(service: service, account: account) }
+}
 
 enum FeedbackService {
     static let base = "https://savemoneykid.yayalin.com/api/feedback"
@@ -74,27 +109,70 @@ enum FeedbackService {
         let receiptToken: String?
     }
 
+    /// 回報會話路由尚未在正式站部署:false 時完全不嚐試換會話,一律匿名送出。
+    /// 後端部署並實機驗證後才改成 true。
+    static let googleSessionEnabled = false
+
+    private struct APIErrorBody: Decodable {
+        struct Detail: Decodable { let code: String?; let message: String? }
+        let error: Detail?
+    }
+
+    private static func errorCode(_ data: Data) -> String? {
+        (try? JSONDecoder().decode(APIErrorBody.self, from: data))?.error?.code
+    }
+
+    struct SessionResponse: Decodable {
+        let sessionToken: String?
+        let expiresIn: Int?
+        let emailEligible: Bool?
+    }
+
+    /// 用 Google ID token 換短效回報會話。401 可刷新 token 重試一次;429 尊重 Retry-After;503 改匿名。
+    static func exchangeGoogleSession(idToken: String) async throws -> SessionResponse {
+        var request = URLRequest(url: URL(string: "\(base)/session/google")!)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["idToken": idToken])
+        request.timeoutInterval = 20
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw FeedbackError.failed }
+        switch http.statusCode {
+        case 200:
+            guard let decoded = try? JSONDecoder().decode(SessionResponse.self, from: data),
+                  decoded.sessionToken != nil else { throw FeedbackError.failed }
+            return decoded
+        case 401: throw FeedbackError.invalidGoogleToken
+        case 404, 501: throw FeedbackError.notReady
+        case 429: throw FeedbackError.rateLimited
+        case 503: throw FeedbackError.unavailable
+        default: throw FeedbackError.failed
+        }
+    }
+
     /// 送出回報。idempotencyKey 由表單在建立草稿時產生,重試沿用同一個。
-    /// email 選填:使用者已登入時附上,網站用來寄受理與回覆通知信。
-    static func send(category: String, message: String, idempotencyKey: String, email: String? = nil) async throws -> StoredReport {
-        var payload: [String: String] = [
+    /// 不送 email;有有效回報會話時帶 Authorization Bearer,匿名不帶。
+    static func send(category: String, message: String, idempotencyKey: String, sessionToken: String? = nil) async throws -> StoredReport {
+        let payload: [String: String] = [
             "content": String(message.trimmingCharacters(in: .whitespacesAndNewlines).prefix(2000)),
             "category": categoryMap[category] ?? "other",
             "appVersion": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown",
             "platform": "ios",
             "clientTime": ISO8601DateFormatter().string(from: .now)
         ]
-        let trimmedEmail = email?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if !trimmedEmail.isEmpty { payload["email"] = trimmedEmail }
         var request = URLRequest(url: URL(string: base)!)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(idempotencyKey, forHTTPHeaderField: "Idempotency-Key")
+        if let sessionToken { request.setValue("Bearer \(sessionToken)", forHTTPHeaderField: "Authorization") }
         request.httpBody = try JSONSerialization.data(withJSONObject: payload)
         request.timeoutInterval = 20
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw FeedbackError.failed }
         if http.statusCode == 404 || http.statusCode == 501 { throw FeedbackError.notReady }
+        if http.statusCode == 401 {
+            throw errorCode(data) == "invalid_feedback_session" ? FeedbackError.invalidSession : FeedbackError.failed
+        }
         // 200 = 同 key 同內容的成功重試;201 = 新建立
         guard http.statusCode == 201 || http.statusCode == 200,
               let created = try? JSONDecoder().decode(CreateResponse.self, from: data),
@@ -146,6 +224,10 @@ struct FeedbackView: View {
     @State private var loadingID: String?
     /// 每筆草稿一個 UUID;送出成功才換新(重試沿用同一個)。
     @State private var draftKey = UUID().uuidString
+    /// 登入/會話相關提示(例如信箱不符合通知資格、會話暫時不可用)。
+    @State private var sessionNotice: String?
+    /// 會話驗證失敗時提供「匿名送出(不寄信)」。
+    @State private var offerAnonymous = false
     private let categories = ["功能異常", "畫面顯示", "記帳問題", "優惠商品", "功能建議", "其他"]
 
     private var canSend: Bool {
@@ -172,8 +254,8 @@ struct FeedbackView: View {
                         .accessibilityLabel("問題描述")
                     Text("請勿填入密碼、驗證碼或其他敏感資料。會附上 App 版本和平台方便排查，不會附帳目或個人資料。回覆顯示在下方「我的回報」。")
                         .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
-                    if let email = auth.profile?.email, !email.isEmpty {
-                        Text("已登入：會附上 \(email)，受理和回覆也會寄到這個信箱。")
+                    if FeedbackService.googleSessionEnabled, auth.profile?.provider == "google" {
+                        Text("已登入 Google：網站驗證帳號後，受理和回覆會寄信通知；App 不會把你的信箱寫進回報。")
                             .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
                     }
                 }
@@ -181,6 +263,14 @@ struct FeedbackView: View {
                 Button(sending ? "傳送中…" : "送出回報") { Task { await send() } }
                     .buttonStyle(HardButtonStyle(isEnabled: canSend))
                     .disabled(!canSend)
+                if let sessionNotice {
+                    Text(sessionNotice).font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+                }
+                if offerAnonymous {
+                    Button("匿名送出（不寄信）") { Task { await send(anonymous: true) } }
+                        .buttonStyle(HardButtonStyle(fill: SMKColor.card, isEnabled: canSend))
+                        .disabled(!canSend)
+                }
                 if let result {
                     Text(result.text)
                         .font(SMKFont.body(14, weight: .semibold))
@@ -231,20 +321,45 @@ struct FeedbackView: View {
         .padding(12).hardCard()
     }
 
-    private func send() async {
+    private func send(anonymous: Bool = false) async {
         sending = true
         defer { sending = false }
+        offerAnonymous = false
+        // 已登入 Google 且會話功能開啟時帶回報會話;匿名或 Apple 登入不帶。
+        var session: FeedbackSession?
+        if FeedbackService.googleSessionEnabled, !anonymous,
+           let profile = auth.profile, profile.provider == "google" {
+            session = await ensureGoogleSession(profile: profile)
+            if session == nil {
+                // 畫面已承諾登入會寄信:不靜默降級匿名,讓她選。
+                offerAnonymous = true
+                sessionNotice = "登入驗證暫時用不了，這筆還沒送出。可以匿名送出（不寄信），或稍後再試。"
+                return
+            }
+        }
         do {
             let report = try await FeedbackService.send(category: category, message: message,
                                                         idempotencyKey: draftKey,
-                                                        email: auth.profile?.email)
-            ReportVault.append(report)
-            reports = ReportVault.load()
-            draftKey = UUID().uuidString
-            withAnimation(.springIfEnabled) {
-                result = (true, "已送出，謝謝你！回覆會出現在下方「我的回報」。")
+                                                        sessionToken: session?.token)
+            succeed(report, withSession: session != nil)
+        } catch FeedbackError.invalidSession {
+            // 會話過期/無效(未寫入):重換一次,用同 key 同草稿重試;再不行讓她選匿名。
+            FeedbackSessionVault.clear()
+            var retried = false
+            if FeedbackService.googleSessionEnabled,
+               let profile = auth.profile, profile.provider == "google",
+               let refreshed = await ensureGoogleSession(profile: profile) {
+                if let report = try? await FeedbackService.send(category: category, message: message,
+                                                                idempotencyKey: draftKey,
+                                                                sessionToken: refreshed.token) {
+                    retried = true
+                    succeed(report, withSession: true)
+                }
             }
-            message = ""
+            if !retried {
+                offerAnonymous = true
+                sessionNotice = "登入驗證過期了。可以匿名送出（不寄信），或重新登入後再試。"
+            }
         } catch FeedbackError.notReady {
             withAnimation(.springIfEnabled) {
                 result = (false, "回報系統即將開放，晚點再試一次。")
@@ -254,6 +369,46 @@ struct FeedbackView: View {
                 result = (false, "沒有送出去，請檢查網路後再試一次。")
             }
         }
+    }
+
+    private func succeed(_ report: StoredReport, withSession: Bool) {
+        ReportVault.append(report)
+        reports = ReportVault.load()
+        draftKey = UUID().uuidString
+        withAnimation(.springIfEnabled) {
+            result = (true, withSession
+                      ? "已送出，謝謝你！受理和回覆會寄信通知，下方「我的回報」也看得到。"
+                      : "已送出，謝謝你！回覆會出現在下方「我的回報」。")
+        }
+        message = ""
+    }
+
+    /// 取有效回報會話:先用還沒過期的,沒有就用新鮮 Google ID token 換;401 換一次再試。
+    /// 回 nil 表示拿不到會話,由呼叫方決定要不要匿名(不自動降級)。
+    private func ensureGoogleSession(profile: AuthManager.Profile) async -> FeedbackSession? {
+        let accountKey = "google:\(profile.sub)"
+        if let existing = FeedbackSessionVault.current(for: accountKey) { return existing }
+        for _ in 0..<2 {
+            guard let idToken = await auth.freshGoogleIDToken() else { break }
+            do {
+                let exchanged = try await FeedbackService.exchangeGoogleSession(idToken: idToken)
+                guard let token = exchanged.sessionToken else { return nil }
+                let session = FeedbackSession(token: token,
+                                              expiry: .now.addingTimeInterval(TimeInterval(exchanged.expiresIn ?? 600)),
+                                              emailEligible: exchanged.emailEligible ?? false,
+                                              accountKey: accountKey)
+                FeedbackSessionVault.save(session)
+                if !session.emailEligible {
+                    sessionNotice = "這個帳號的信箱不符合通知資格，仍可用「我的回報」的收據查看回覆。"
+                }
+                return session
+            } catch FeedbackError.invalidGoogleToken {
+                continue // token 無效/過期:刷新後再試一次
+            } catch {
+                break // 429/503/其他:回 nil 交給呼叫方處理
+            }
+        }
+        return nil
     }
 
     private func loadReply(_ report: StoredReport) async {

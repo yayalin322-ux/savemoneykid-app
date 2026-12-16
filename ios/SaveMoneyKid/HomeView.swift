@@ -58,8 +58,9 @@ struct RootView: View {
                 case .preferences: SettingsView(prefs: $prefs).navigationTitle("偏好設定").navigationBarTitleDisplayMode(.inline).catalogShortcuts()
                 case .privacy: LegalDocumentView(title: "隱私權政策", text: LegalText.privacy)
                 case .terms: LegalDocumentView(title: "服務條款", text: LegalText.terms)
-                case .feedback: FeedbackView().navigationTitle("問題回報").navigationBarTitleDisplayMode(.inline).catalogShortcuts()
-                case .faq: FAQView().catalogShortcuts()
+                // 這兩個頁面自己已掛 catalogShortcuts,這裡再掛一次會讓右上角搜尋/購物車變兩組。
+                case .feedback: FeedbackView()
+                case .faq: FAQView()
                 }
             }
         }

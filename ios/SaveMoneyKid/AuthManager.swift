@@ -91,6 +91,21 @@ final class AuthManager: ObservableObject {
         }
     }
 
+    /// 取新鮮的 Google ID token(過期會刷新);沒有 Google 登入或刷新失敗回 nil。
+    /// 回報會話換取專用;token 只存 Keychain,不進日誌。
+    func freshGoogleIDToken() async -> String? {
+        guard profile?.provider == "google",
+              let user = GIDSignIn.sharedInstance.currentUser else { return nil }
+        do {
+            try await user.refreshTokensIfNeeded()
+            if let token = user.idToken?.tokenString {
+                GoogleTokenVault.save(token)
+                return token
+            }
+        } catch { /* 刷新失敗就當沒有 */ }
+        return nil
+    }
+
     // MARK: 登出
 
     func signOut() {
@@ -99,6 +114,7 @@ final class AuthManager: ObservableObject {
         UserDefaults.standard.removeObject(forKey: profileKey)
         GoogleTokenVault.clear()
         AppleTokenVault.clear()
+        FeedbackSessionVault.clear() // 回報會話跟著帳號走,登出即失效
     }
 }
 

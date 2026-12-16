@@ -668,23 +668,35 @@ struct AmountDialRow: View {
     }
 
     /// 0-9 十個扇區,0 在正上方、順時針排;數字保持正向,底下墊小圓底避開分隔線;中間顯示位數名。
+    /// 投影只加在圖形底層:之前整疊加陰影,文字被零模糊位移陰影重畫一次,看起來就是疊字。
     private func digitFan(center: CGPoint, dial: Int) -> some View {
         ZStack {
+            // 底層:扇區 + 中心圓。整個轉盤只畫一層、不加位移投影(之前全色位移投影把每個字重畫一次,就是截圖裡的疊字)。
+            ZStack {
+                ForEach(0..<10, id: \.self) { digit in
+                    let start = Angle.degrees(Double(digit) * 36 - 90)
+                    let end = Angle.degrees(Double(digit + 1) * 36 - 90)
+                    Path { path in
+                        path.move(to: center)
+                        path.addArc(center: center, radius: fanRadius, startAngle: start, endAngle: end, clockwise: false)
+                        path.closeSubpath()
+                    }
+                    .fill(activeDigit == digit ? SMKColor.coral : SMKColor.card)
+                    Path { path in
+                        path.move(to: center)
+                        path.addArc(center: center, radius: fanRadius, startAngle: start, endAngle: end, clockwise: false)
+                        path.closeSubpath()
+                    }
+                    .stroke(SMKColor.ink, lineWidth: 1.5)
+                }
+                Circle()
+                    .fill(SMKColor.yellow)
+                    .frame(width: centerRadius * 2, height: centerRadius * 2)
+                    .overlay(Circle().stroke(SMKColor.ink, lineWidth: 1.5))
+                    .position(center)
+            }
+            // 上層:數字與位數名,不帶投影
             ForEach(0..<10, id: \.self) { digit in
-                let start = Angle.degrees(Double(digit) * 36 - 90)
-                let end = Angle.degrees(Double(digit + 1) * 36 - 90)
-                Path { path in
-                    path.move(to: center)
-                    path.addArc(center: center, radius: fanRadius, startAngle: start, endAngle: end, clockwise: false)
-                    path.closeSubpath()
-                }
-                .fill(activeDigit == digit ? SMKColor.coral : SMKColor.card)
-                Path { path in
-                    path.move(to: center)
-                    path.addArc(center: center, radius: fanRadius, startAngle: start, endAngle: end, clockwise: false)
-                    path.closeSubpath()
-                }
-                .stroke(SMKColor.ink, lineWidth: 1.5)
                 let mid = (Double(digit) * 36 - 90 + 18) * .pi / 180
                 Text("\(digit)")
                     .font(SMKFont.body(14, weight: .bold))
@@ -694,16 +706,10 @@ struct AmountDialRow: View {
                     .overlay(Circle().stroke(SMKColor.ink, lineWidth: 1.5))
                     .position(x: center.x + cos(mid) * 66, y: center.y + sin(mid) * 66)
             }
-            Circle()
-                .fill(SMKColor.yellow)
-                .frame(width: centerRadius * 2, height: centerRadius * 2)
-                .overlay(Circle().stroke(SMKColor.ink, lineWidth: 1.5))
-                .position(center)
             Text(placeNames[dial])
                 .font(SMKFont.body(13, weight: .bold))
                 .position(center)
         }
-        .shadow(color: SMKColor.shadow, radius: 0, x: 3, y: 4)
         .allowsHitTesting(false)
     }
 }
@@ -903,21 +909,32 @@ struct SwipeExpenseCard: View {
         // 該扇區在標籤半徑處能容納的字寬,讓長標籤自動縮小、不壓到隔壁扇區。
         let labelWidth = max(2 * labelRadius * sin(CGFloat(step / 2) * .pi / 180) - 10, 30)
         return ZStack {
+            // 底層:扇區 + 中心圓。整個轉盤只畫一層、不加位移投影(之前全色位移投影把每個字重畫一次,就是截圖裡的疊字)。
+            ZStack {
+                ForEach(Array(items.enumerated()), id: \.offset) { i, item in
+                    let start = Angle.degrees(Double(i) * step - 90)
+                    let end = Angle.degrees(Double(i + 1) * step - 90)
+                    Path { path in
+                        path.move(to: center)
+                        path.addArc(center: center, radius: fanRadius, startAngle: start, endAngle: end, clockwise: false)
+                        path.closeSubpath()
+                    }
+                    .fill(activeSub == item ? SMKColor.coral : SMKColor.card)
+                    Path { path in
+                        path.move(to: center)
+                        path.addArc(center: center, radius: fanRadius, startAngle: start, endAngle: end, clockwise: false)
+                        path.closeSubpath()
+                    }
+                    .stroke(SMKColor.ink, lineWidth: 1.5)
+                }
+                Circle()
+                    .fill(SMKColor.yellow)
+                    .frame(width: centerRadius * 2, height: centerRadius * 2)
+                    .overlay(Circle().stroke(SMKColor.ink, lineWidth: 1.5))
+                    .position(center)
+            }
+            // 上層:標籤與中心文字,不帶投影
             ForEach(Array(items.enumerated()), id: \.offset) { i, item in
-                let start = Angle.degrees(Double(i) * step - 90)
-                let end = Angle.degrees(Double(i + 1) * step - 90)
-                Path { path in
-                    path.move(to: center)
-                    path.addArc(center: center, radius: fanRadius, startAngle: start, endAngle: end, clockwise: false)
-                    path.closeSubpath()
-                }
-                .fill(activeSub == item ? SMKColor.coral : SMKColor.card)
-                Path { path in
-                    path.move(to: center)
-                    path.addArc(center: center, radius: fanRadius, startAngle: start, endAngle: end, clockwise: false)
-                    path.closeSubpath()
-                }
-                .stroke(SMKColor.ink, lineWidth: 1.5)
                 let mid = (Double(i) * step - 90 + step / 2) * .pi / 180
                 Text(item)
                     .font(SMKFont.body(12, weight: .bold))
@@ -927,11 +944,6 @@ struct SwipeExpenseCard: View {
                     .foregroundStyle(activeSub == item ? .white : SMKColor.ink)
                     .position(x: center.x + cos(mid) * labelRadius, y: center.y + sin(mid) * labelRadius)
             }
-            Circle()
-                .fill(SMKColor.yellow)
-                .frame(width: centerRadius * 2, height: centerRadius * 2)
-                .overlay(Circle().stroke(SMKColor.ink, lineWidth: 1.5))
-                .position(center)
             VStack(spacing: 1) {
                 Text(category.rawValue)
                     .font(SMKFont.body(13, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
@@ -941,7 +953,6 @@ struct SwipeExpenseCard: View {
             .frame(width: centerRadius * 2 - 10)
             .position(center)
         }
-        .shadow(color: SMKColor.shadow, radius: 0, x: 3, y: 4)
         .allowsHitTesting(false)
     }
 
