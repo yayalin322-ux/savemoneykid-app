@@ -6,7 +6,18 @@ struct ProductDetailView: View {
     @EnvironmentObject private var store: LocalStore
     @EnvironmentObject private var catalog: CatalogStore
     @Environment(\.openURL) private var openURL
+    @State private var flying = false
+    @State private var flyEnd = false
     private var quantity: Int { store.quantity(for: product.id) }
+
+    /// 加入購物車:商品縮小飛進右上角的購物車圖示。
+    private func flyToCart() {
+        guard !flying else { return }
+        flying = true
+        flyEnd = false
+        withAnimation(.easeIn(duration: 0.55)) { flyEnd = true }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { flying = false }
+    }
 
     var body: some View {
         ScrollView {
@@ -17,10 +28,17 @@ struct ProductDetailView: View {
                         .frame(maxWidth: .infinity).frame(minHeight: 128, maxHeight: 220)
                         .padding(10).hardCard().accessibilityHidden(true)
                 }
-                Text(product.name).font(SMKFont.heading(20))
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("每小時同步 · 實際價格以酷澎頁面為準").font(SMKFont.caption(13))
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(product.name).font(SMKFont.heading(20))
+                    Text("每小時同步 · 實際價格以酷澎頁面為準").font(SMKFont.caption(13)).foregroundStyle(SMKColor.inkMuted)
                     Text("NT$\(product.price.formatted())").font(SMKFont.title(30)).foregroundStyle(SMKColor.coral)
+                    HStack(spacing: 12) {
+                        Label("近 30 天最低 NT$\(product.lowestPrice.formatted())", systemImage: "arrow.down.to.line")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Label("最高 NT$\(product.highestPrice.formatted())", systemImage: "arrow.up.to.line")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .font(SMKFont.caption(13)).foregroundStyle(SMKColor.inkMuted)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(14).hardCard()
@@ -29,6 +47,7 @@ struct ProductDetailView: View {
                 }
                 Button {
                     store.setQuantity(quantity + 1, for: product.id)
+                    flyToCart()
                 } label: {
                     Label(quantity == LocalData.maxQuantity ? "已達數量上限" : "加入購物車", systemImage: "cart.badge.plus")
                 }
@@ -37,7 +56,7 @@ struct ProductDetailView: View {
                 if quantity > 0 {
                     Text("購物車內已有 \(quantity) 件").font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
                 }
-                if let url = product.affiliateURL {
+                if let url = product.pageURL ?? product.affiliateURL {
                     ShareLink(item: url) {
                         Label("分享好康", systemImage: "square.and.arrow.up")
                             .frame(maxWidth: .infinity)
@@ -67,8 +86,6 @@ struct ProductDetailView: View {
                     PriceChart(values: product.priceHistory)
                         .frame(height: 112).padding(5)
                         .accessibilityLabel("近 30 天價格走勢折線圖")
-                    Text("近 30 天最低 NT$\(product.lowestPrice.formatted()) · 最高 NT$\(product.highestPrice.formatted())")
-                        .font(SMKFont.caption(13))
                     if let checked = product.lastPriceCheckedAt {
                         Text("上次查價：\(checked.formatted(date: .abbreviated, time: .shortened))")
                             .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
@@ -83,7 +100,28 @@ struct ProductDetailView: View {
         .background(SMKColor.paper.ignoresSafeArea())
         .navigationTitle("商品詳情").navigationBarTitleDisplayMode(.inline)
         .catalogShortcuts()
-
+        .overlay {
+            if flying {
+                GeometryReader { geo in
+                    Group {
+                        if let url = product.imageURL {
+                            CachedProductImage(url: url, iconSize: 26, maxPixel: 200)
+                        } else {
+                            Image(systemName: "bag.fill").font(.system(size: 26))
+                                .foregroundStyle(SMKColor.inkMuted)
+                        }
+                    }
+                    .frame(width: 76, height: 76)
+                    .background(Color.white, in: Circle())
+                    .overlay(Circle().stroke(SMKColor.ink, lineWidth: 2))
+                    .scaleEffect(flyEnd ? 0.22 : 1)
+                    .opacity(flyEnd ? 0.15 : 1)
+                    .position(x: flyEnd ? geo.size.width - 52 : geo.size.width / 2,
+                              y: flyEnd ? 20 : geo.size.height * 0.45)
+                }
+                .allowsHitTesting(false)
+            }
+        }
     }
 }
 

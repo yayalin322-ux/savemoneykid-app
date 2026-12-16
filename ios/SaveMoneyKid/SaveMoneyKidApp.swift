@@ -11,6 +11,7 @@ struct SaveMoneyKidApp: App {
     @StateObject private var events = EventStore()
     @StateObject private var router = DeepLinkRouter.shared
     @State private var showCarrierDuringOnboarding = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -53,6 +54,14 @@ struct SaveMoneyKidApp: App {
             .task {
                 await catalog.loadIfNeeded()
                 await events.loadIfNeeded()
+            }
+            .onChange(of: scenePhase) { _, phase in
+                guard phase == .active else { return }
+                ActivityLog.recordOpen()
+                // 提醒時間跟著她的活躍時段走
+                if UserPreferences.load().ledgerReminder == true {
+                    LedgerReminder.setEnabled(true, hour: NotificationTiming.activeHour(expenses: store.data.expenses))
+                }
             }
             .onOpenURL { url in
                 router.handle(url)

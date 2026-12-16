@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import UserNotifications
 
 enum ExpenseCategory: String, Codable, CaseIterable, Identifiable {
     // 既有 case 的 rawValue 不可改動,舊紀錄靠它解碼。
@@ -11,6 +12,28 @@ enum ExpenseCategory: String, Codable, CaseIterable, Identifiable {
     case social = "人情", investment = "投資", other = "其他"
 
     var id: String { rawValue }
+
+    /// 手勢記帳圓形選單的細分選項。
+    static let subcategories: [ExpenseCategory: [String]] = [
+        .breakfast: ["早餐店", "超商", "麵包店"],
+        .lunch: ["便當", "小吃", "餐廳", "外送"],
+        .dinner: ["便當", "小吃", "餐廳", "外送"],
+        .drinks: ["咖啡", "手搖飲", "超商飲料"],
+        .snack: ["甜點", "零食", "鹹食"],
+        .food: ["水果", "宵夜", "聚餐"],
+        .transit: ["捷運", "公車", "計程車", "加油", "停車"],
+        .travel: ["住宿", "交通", "門票", "餐飲"],
+        .telecom: ["電信費", "網路費"],
+        .shopping: ["服飾", "3C", "美妝", "生活雜貨"],
+        .supplies: ["衛生紙品", "清潔用品", "文具"],
+        .home: ["房租", "水電", "家具", "修繕"],
+        .entertainment: ["電影", "遊戲", "串流", "KTV"],
+        .medical: ["門診", "藥品", "保健品"],
+        .education: ["書籍", "課程", "學費"],
+        .social: ["紅包", "禮物", "請客"],
+        .investment: ["股票", "基金", "其他"],
+        .other: ["其他"]
+    ]
 
     var icon: String {
         switch self {
@@ -36,6 +59,8 @@ struct Expense: Identifiable, Codable {
     var id = UUID()
     var amount: Int
     var category: ExpenseCategory
+    /// 子分類（圓形選單選的細項），舊紀錄沒有這個值。
+    var subcategory: String? = nil
     var note: String
     var date = Date()
 
@@ -140,5 +165,47 @@ final class LocalStore: ObservableObject {
         data = next
         storageProblem = nil
         return true
+    }
+}
+
+// MARK: - App 使用活動紀錄(本機):推估她平常的活躍時段,通知避開不活躍時間
+enum ActivityLog {
+    private static let key = "smk.activityLog.v1"
+    private static let maxEntries = 600
+
+    /// App 進到前景時記一筆時間;只存本機,不外流。
+    static func recordOpen() {
+        var log = UserDefaults.standard.array(forKey: key) as? [Double] ?? []
+        log.append(Date().timeIntervalSince1970)
+        if log.count > maxEntries { log = Array(log.suffix(maxEntries)) }
+        UserDefaults.standard.set(log, forKey: key)
+    }
+
+    static func load() -> [Date] {
+        (UserDefaults.standard.array(forKey: key) as? [Double] ?? []).map { Date(timeIntervalSince1970: $0) }
+    }
+}
+
+// MARK: - 通知時機:看 App 打開與記帳的整點分布,挑她平常活躍的時段送
+enum NotificationTiming {
+    /// 最活躍的整點(App 打開次數權重同記帳);紀錄太少又落在半夜時,退回晚上 9 點。
+    static func activeHour(expenses: [Expense]) -> Int {
+        let cal = Calendar.current
+        var counts: [Int: Int] = [:]
+        for date in ActivityLog.load() { counts[cal.component(.hour, from: date), default: 0] += 1 }
+        for entry in expenses { counts[cal.component(.hour, from: entry.date), default: 0] += 1 }
+        let best = counts.max { $0.value < $1.value }?.key ?? 21
+        if (0...6).contains(best), (counts[best] ?? 0) < 3 { return 21 }
+        return best
+    }
+
+    /// 半夜(0–7 點)同步到價格時,延到她活躍的整點再發;其他時段回 nil = 立刻發。
+    static var quietHoursTrigger: UNCalendarNotificationTrigger? {
+        let hour = Calendar.current.component(.hour, from: .now)
+        guard (0...6).contains(hour) else { return nil }
+        var components = DateComponents()
+        components.hour = activeHour(expenses: [])
+        components.minute = 5
+        return UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
     }
 }

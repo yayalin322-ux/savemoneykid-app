@@ -65,6 +65,7 @@ enum CatalogMapping {
             priceHistory: history.isEmpty ? [price] : history,
             affiliateURL: api.affiliateUrl.flatMap { URL(string: $0) }.flatMap { $0.scheme == "https" ? $0 : nil },
             imageURL: api.imageUrl.flatMap { URL(string: $0) }.flatMap { $0.scheme == "https" ? $0 : nil },
+            pageSlug: api.slug,
             lastPriceCheckedAt: api.lastPriceCheckedAt.flatMap { iso.date(from: $0) },
             priceEvents: events
         )
@@ -145,8 +146,13 @@ final class CatalogStore: ObservableObject {
 @MainActor
 final class PriceAlertStore: ObservableObject {
     struct Alert: Codable, Equatable {
+        /// 目標價;0 表示只看降價、不設目標。
         var target: Int
         var lastNotifiedPrice: Int?
+        /// 有降價就通知(不用等到目標價)。
+        var watchDrop: Bool?
+        /// 上次同步看到的價格,降價通知用。
+        var lastSeenPrice: Int?
     }
 
     static let shared = PriceAlertStore()
@@ -161,13 +167,38 @@ final class PriceAlertStore: ObservableObject {
         }
     }
 
-    func target(for productID: String) -> Int? { alerts[productID]?.target }
+    func target(for productID: String) -> Int? {
+        guard let target = alerts[productID]?.target, target > 0 else { return nil }
+        return target
+    }
+
+    func watchingDrop(for productID: String) -> Bool { alerts[productID]?.watchDrop == true }
 
     func set(productID: String, target: Int) {
-        alerts[productID] = Alert(target: target, lastNotifiedPrice: alerts[productID]?.lastNotifiedPrice)
+        let existing = alerts[productID]
+        alerts[productID] = Alert(target: target, lastNotifiedPrice: existing?.lastNotifiedPrice,
+                                  watchDrop: existing?.watchDrop, lastSeenPrice: existing?.lastSeenPrice)
         persist()
         // 第一次儲存時才會向使用者請求通知權限。
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+    }
+
+    /// 開關「有降價就通知」;從未設目標價的商品會建一筆 target=0(不做到價判斷)的提醒。
+    func setWatchDrop(productID: String, on: Bool) {
+        if var existing = alerts[productID] {
+            existing.watchDrop = on
+            if !on && existing.target == 0 {
+                alerts[productID] = nil
+            } else {
+                alerts[productID] = existing
+            }
+        } else if on {
+            alerts[productID] = Alert(target: 0, watchDrop: true)
+        }
+        persist()
+        if on {
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        }
     }
 
     func remove(productID: String) {
@@ -179,15 +210,32 @@ final class PriceAlertStore: ObservableObject {
     func evaluate(products: [Product]) {
         var changed = false
         for product in products {
-            guard var alert = alerts[product.id],
-                  product.price <= alert.target,
-                  alert.lastNotifiedPrice != product.price else { continue }
-            notify(product: product, target: alert.target)
-            alert.lastNotifiedPrice = product.price
+            guard var alert = alerts[product.id] else { continue }
+            // 降價通知:比上次同步看到的價格低才推,第一次看到不推。
+            if alert.watchDrop == true, let seen = alert.lastSeenPrice, product.price < seen {
+                notifyDrop(product: product, from: seen)
+            }
+            alert.lastSeenPrice = product.price
+            if alert.target > 0, product.price <= alert.target,
+               alert.lastNotifiedPrice != product.price {
+                notify(product: product, target: alert.target)
+                alert.lastNotifiedPrice = product.price
+            }
             alerts[product.id] = alert
             changed = true
         }
         if changed { persist() }
+    }
+
+    private func notifyDrop(product: Product, from oldPrice: Int) {
+        let content = UNMutableNotificationContent()
+        content.title = "追蹤商品降價了"
+        content.body = "\(product.name) 從 NT$\(oldPrice.formatted()) 降到 NT$\(product.price.formatted())。"
+        content.sound = .default
+        let request = UNNotificationRequest(identifier: "smk.priceDrop.\(product.id)",
+                                            content: content,
+                                            trigger: NotificationTiming.quietHoursTrigger)
+        UNUserNotificationCenter.current().add(request)
     }
 
     private func notify(product: Product, target: Int) {
@@ -196,7 +244,8 @@ final class PriceAlertStore: ObservableObject {
         content.body = "\(product.name) 現在 NT$\(product.price.formatted())，已低於你的目標 NT$\(target.formatted())。"
         content.sound = .default
         let request = UNNotificationRequest(identifier: "smk.priceAlert.\(product.id)",
-                                            content: content, trigger: nil)
+                                            content: content,
+                                            trigger: NotificationTiming.quietHoursTrigger)
         UNUserNotificationCenter.current().add(request)
     }
 

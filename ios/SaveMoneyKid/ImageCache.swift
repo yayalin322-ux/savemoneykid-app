@@ -71,12 +71,18 @@ struct CachedProductImage: View {
     let url: URL
     var iconSize: CGFloat = 22
     var maxPixel: Int = 200
+    /// false = 完整顯示不裁切（scaledToFit），商品卡一律用這個。
+    var fill = false
     @State private var image: UIImage?
 
     var body: some View {
         Group {
             if let image {
-                Image(uiImage: image).resizable().scaledToFill()
+                if fill {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else {
+                    Image(uiImage: image).resizable().scaledToFit()
+                }
             } else {
                 Image(systemName: "bag").font(.system(size: iconSize))
                     .foregroundStyle(SMKColor.inkMuted)

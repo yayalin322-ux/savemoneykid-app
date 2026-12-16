@@ -26,6 +26,7 @@ struct RootView: View {
                 .tabItem { Label("設定", systemImage: selection == .settings ? "gearshape.fill" : "gearshape") }.tag(Tab.settings)
         }
         .tint(SMKColor.coral)
+        .animation(.smkSpring, value: selection)
         .modifier(LiquidGlassTabBehavior())
         .onChange(of: router.pendingDestination, initial: true) { _, destination in
             guard destination == .carrier else { return }
@@ -78,10 +79,24 @@ struct DashboardView: View {
     let showLedger: () -> Void
     let showDeals: () -> Void
     @EnvironmentObject private var catalog: CatalogStore
+    @EnvironmentObject private var events: EventStore
 
     private var recommended: [Product] {
         guard let kind = HomeRanking.sectionOrder(for: prefs).first else { return [] }
         return Array(HomeRanking.sort(catalog.products, in: kind, prefs: prefs).prefix(2))
+    }
+
+    private var upcomingEvents: [SiteEvent] {
+        let today = Calendar.current.startOfDay(for: .now)
+        return Array(events.events.filter {
+            guard let day = $0.date else { return true }
+            return day >= today
+        }.prefix(3))
+    }
+
+    private var topDrops: [Product] {
+        Array(catalog.products.filter { $0.dropFromHighPercent > 0 }
+            .sorted { $0.dropFromHighPercent > $1.dropFromHighPercent }.prefix(3))
     }
 
     var body: some View {
@@ -116,6 +131,32 @@ struct DashboardView: View {
                         ForEach(recommended) { product in
                             NavigationLink(value: product) { ProductCard(product: product) }.buttonStyle(.plain)
                         }
+                        if !topDrops.isEmpty {
+                            Text("降價排行").font(SMKFont.heading(18)).padding(.top, 4)
+                            Text("較近 30 天高點降最多").font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+                            ForEach(topDrops) { product in
+                                NavigationLink(value: product) { ProductCard(product: product) }.buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    if !upcomingEvents.isEmpty {
+                        Text("近期檔期").font(SMKFont.heading(18)).padding(.top, 4)
+                        ForEach(upcomingEvents) { event in
+                            NavigationLink(value: event) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(event.badge).font(SMKFont.caption()).foregroundStyle(SMKColor.coral)
+                                    Text(event.title).font(SMKFont.body(14, weight: .bold)).lineLimit(2)
+                                    if !event.dateText.isEmpty {
+                                        Text(event.dateText).font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .padding(.horizontal, 12).padding(.vertical, 6)
+                                .hardCard(radius: 12)
+                            }.buttonStyle(.plain)
+                        }
+                        Button("看好康日曆", action: showDeals).frame(minHeight: 44)
+                            .font(SMKFont.body(14, weight: .semibold))
                     }
                 }
                 .foregroundStyle(SMKColor.ink)
@@ -186,7 +227,6 @@ struct DealsView: View {
     @State private var category: String?
     @State private var sort: Sort = .recommended
     @State private var showFilters = false
-    @State private var categoryMode = false
 
     enum Sort: String, CaseIterable, Identifiable {
         case recommended = "預設排序", low = "價格由低到高", high = "價格由高到低"
@@ -243,8 +283,8 @@ struct DealsView: View {
                         DealTopicEntries(preferred: prefs.featuredTopic)
                         Text("探索商品").font(SMKFont.heading(21)).padding(.top, 8)
                     }
-                    if categoryMode { categoryButtons }
-                    controls
+                    categoryChips
+                    HStack { Spacer(minLength: 0); sortControl }
                     let matches = products(category: category, sort: sort)
                     if catalog.products.isEmpty {
                         catalogStatus
@@ -291,38 +331,30 @@ struct DealsView: View {
         }
     }
 
-    private var controls: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack { categoryControl; Spacer(); sortControl }
-            VStack(alignment: .leading) { categoryControl; sortControl }
-        }
-    }
-
-    private var categoryControl: some View {
-        Button { categoryMode.toggle() } label: {
-            Label(category ?? "全部分類", systemImage: categoryMode ? "chevron.up" : "square.grid.2x2")
-                .frame(minHeight: 44)
-        }.font(SMKFont.body(15, weight: .bold)).buttonStyle(.plain)
-    }
-
     private var sortControl: some View {
         Button { showFilters = true } label: {
             Label("篩選與排序", systemImage: "slider.horizontal.3").frame(minHeight: 44)
         }.font(SMKFont.body(14, weight: .semibold))
     }
 
-    private var categoryButtons: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 8)], spacing: 8) {
-            ForEach(["全部"] + availableCategories, id: \.self) { name in
-                let value = name == "全部" ? nil : name
-                Button { category = value } label: {
-                    Text(name).font(SMKFont.body(14, weight: .semibold))
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(category == value ? SMKColor.yellow : SMKColor.card, in: Capsule())
-                        .overlay(Capsule().strokeBorder(SMKColor.ink, lineWidth: 1.5))
-                }.buttonStyle(.plain)
-                    .accessibilityAddTraits(category == value ? .isSelected : [])
+    /// 分類膠囊:橫滑單行、統一高度、長名不換行,排版不會亂。
+    private var categoryChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(["全部"] + availableCategories, id: \.self) { name in
+                    let value = name == "全部" ? nil : name
+                    Button {
+                        withAnimation(.smkSpring) { category = value }
+                    } label: {
+                        Text(name).font(SMKFont.body(14, weight: .semibold)).lineLimit(1)
+                            .padding(.horizontal, 14).frame(minHeight: 40)
+                            .background(category == value ? SMKColor.yellow : SMKColor.card, in: Capsule())
+                            .overlay(Capsule().strokeBorder(SMKColor.ink, lineWidth: 1.5))
+                    }.buttonStyle(.plain)
+                        .accessibilityAddTraits(category == value ? .isSelected : [])
+                }
             }
+            .padding(.vertical, 2)
         }
     }
 }
@@ -379,10 +411,10 @@ struct ProductTile: View {
     let product: Product
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            ProductImageView(product: product, height: 85, iconSize: 32)
-            Text(product.category).font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
-            Text(product.name).font(SMKFont.body(14, weight: .bold)).lineLimit(3, reservesSpace: true)
-            Text("NT$\(product.price.formatted())").font(SMKFont.body(14, weight: .bold))
+            ProductImageView(product: product, height: 128, iconSize: 34)
+            Text(product.category).font(SMKFont.caption(12)).foregroundStyle(SMKColor.inkMuted)
+            Text(product.name).font(SMKFont.body(15, weight: .bold)).lineLimit(3, reservesSpace: true)
+            Text("NT$\(product.price.formatted())").font(SMKFont.heading(17))
                 .foregroundStyle(SMKColor.coral)
         }
         .foregroundStyle(SMKColor.ink)
@@ -396,19 +428,19 @@ struct ProductCard: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            ProductImageView(product: product, height: 72, iconSize: 22)
-                .frame(width: 72)
+            ProductImageView(product: product, height: 92, iconSize: 26)
+                .frame(width: 92)
 
             VStack(alignment: .leading, spacing: 6) {
                 Text(product.category).font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
 
                 Text(product.name)
-                    .font(SMKFont.body(14, weight: .bold))
+                    .font(SMKFont.body(15, weight: .bold))
                     .foregroundStyle(SMKColor.ink)
                     .lineLimit(2)
 
                 Text("NT$\(product.price.formatted())")
-                    .font(SMKFont.heading(17))
+                    .font(SMKFont.heading(19))
                     .foregroundStyle(SMKColor.coral)
             }
             Spacer(minLength: 0)
@@ -436,7 +468,8 @@ struct ProductImageView: View {
             }
         }
         .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
-        .background(SMKColor.muted)
+        .padding(6)
+        .background(Color.white)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(SMKColor.ink, lineWidth: 2))
     }

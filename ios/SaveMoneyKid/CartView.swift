@@ -18,31 +18,14 @@ struct CartView: View {
                 if rows.isEmpty {
                     ContentUnavailableView("購物車還是空的", systemImage: "cart", description: Text("在商品詳情點「加入購物車」。"))
                 } else {
+                    Text("左滑商品可以移除。").font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
                     ForEach(rows) { row in
-                        VStack(alignment: .leading, spacing: 8) {
-                            NavigationLink(value: row.product) {
-                                HStack {
-                                    Text(row.product.name).font(SMKFont.body(15, weight: .bold))
-                                    Spacer()
-                                    Image(systemName: "chevron.right")
-                                }.frame(minHeight: 44).contentShape(Rectangle())
-                            }.buttonStyle(.plain)
-                            Text("單件 NT$\(row.product.price.formatted())")
-                                .font(SMKFont.body(14, weight: .semibold)).foregroundStyle(SMKColor.coral)
-                            PriceAlertLink(product: row.product)
-                            Stepper(value: Binding(
-                                get: { store.quantity(for: row.id) },
-                                set: { store.setQuantity($0, for: row.id) }
-                            ), in: 1...LocalData.maxQuantity) {
-                                Text("數量：\(row.quantity)")
-                            }
-                            Button(role: .destructive) {
-                                store.setQuantity(0, for: row.id)
-                            } label: {
-                                Label("從購物車移除", systemImage: "trash").frame(minHeight: 44)
-                            }.buttonStyle(.plain).foregroundStyle(SMKColor.coral)
+                        SwipeToRemove(remove: { store.setQuantity(0, for: row.id) }) {
+                            cartRow(row)
                         }
-                        .padding(14).hardCard()
+                        .accessibilityAction(named: "從購物車移除") {
+                            withAnimation(.smkSpring) { store.setQuantity(0, for: row.id) }
+                        }
                     }
                     VStack(alignment: .leading, spacing: 5) {
                         Text("小計").font(SMKFont.heading(16))
@@ -68,5 +51,38 @@ struct CartView: View {
         .navigationTitle("購物車")
         .navigationBarTitleDisplayMode(.inline)
         .catalogShortcuts(current: .cart)
+    }
+
+    /// 單列商品:圖片＋名稱＋單價＋數量,整列可點進詳情。
+    private func cartRow(_ row: CartRow) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 12) {
+                ProductImageView(product: row.product, height: 76, iconSize: 24)
+                    .frame(width: 76)
+                VStack(alignment: .leading, spacing: 6) {
+                    NavigationLink(value: row.product) {
+                        HStack(alignment: .top) {
+                            Text(row.product.name)
+                                .font(SMKFont.body(15, weight: .bold))
+                                .lineLimit(2)
+                            Spacer(minLength: 4)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12)).padding(.top, 3)
+                        }
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    Text("單件 NT$\(row.product.price.formatted())")
+                        .font(SMKFont.body(14, weight: .semibold)).foregroundStyle(SMKColor.coral)
+                    Stepper(value: Binding(
+                        get: { store.quantity(for: row.id) },
+                        set: { store.setQuantity($0, for: row.id) }
+                    ), in: 1...LocalData.maxQuantity) {
+                        Text("數量：\(row.quantity)")
+                    }
+                }
+            }
+            PriceAlertLink(product: row.product)
+        }
+        .padding(14).hardCard()
     }
 }

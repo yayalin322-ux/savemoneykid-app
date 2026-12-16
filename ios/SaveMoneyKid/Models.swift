@@ -50,6 +50,14 @@ struct Product: Identifiable, Codable, Hashable {
     var affiliateURL: URL?
     /// 商品圖(酷澎 CDN),由 API 提供。
     var imageURL: URL?
+    /// 站內商品頁 slug,分享好康用(savemoneykid 網站頁面,不是酷澎連結)。
+    var pageSlug: String? = nil
+    /// 站內商品頁連結 https://deals.yayalin.com/products/<slug>(已驗證路由存在)。
+    var pageURL: URL? {
+        guard let pageSlug, !pageSlug.isEmpty,
+              let encoded = pageSlug.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else { return nil }
+        return URL(string: "https://deals.yayalin.com/products/\(encoded)")
+    }
     /// API 上次查價時間。
     var lastPriceCheckedAt: Date?
     /// 有日期的價格紀錄（舊到新），好康日曆用。
@@ -82,6 +90,8 @@ struct UserPreferences: Codable {
     var monthlyBudget: Int? = nil
     var keywords: String = ""
     var didSkipOnboarding: Bool = false
+    /// 每天記帳提醒（本機通知）;nil 當作關。
+    var ledgerReminder: Bool? = nil
 
     static let allCategories = [
         "美妝保養", "3C 家電", "居家生活", "服飾內著", "食品飲料", "母嬰用品"

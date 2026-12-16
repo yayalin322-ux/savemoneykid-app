@@ -27,6 +27,7 @@ struct PriceAlertPreview: View {
     @EnvironmentObject private var alerts: PriceAlertStore
     @State private var targetInput = ""
     @State private var saved = false
+    @State private var watchDrop = false
 
     private var historyLow: Int? { product.priceHistory.filter { $0 > 0 }.min() }
     private var suggestion: Int? { historyLow.map { max(1, Int((Double($0) * 0.95).rounded())) } }
@@ -49,6 +50,9 @@ struct PriceAlertPreview: View {
                             .accessibilityLabel("輸入目標價格，新台幣")
                             .onChange(of: targetInput) { _, _ in saved = false }
                     }
+                    AmountDialRow(amount: $targetInput)
+                    Text("按住位數滑到數字放開；超過 9999 直接打字。")
+                        .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
                     if !targetInput.isEmpty && entered == nil {
                         Text("請輸入大於零的整數。").font(SMKFont.caption()).foregroundStyle(SMKColor.coral)
                     }
@@ -64,6 +68,16 @@ struct PriceAlertPreview: View {
                                 .frame(minHeight: 44).accessibilityLabel("帶入建議價格")
                         }
                     }
+                }
+                card("降價通知") {
+                    Toggle("有降價就通知我", isOn: $watchDrop)
+                        .font(SMKFont.body(15, weight: .bold))
+                        .tint(SMKColor.coral)
+                        .onChange(of: watchDrop) { _, on in
+                            alerts.setWatchDrop(productID: product.id, on: on)
+                        }
+                    Text("不用設目標價；每次同步只要比上次看到的價格低，就發本機通知。一樣是 App 開啟同步時檢查。")
+                        .font(SMKFont.caption(13)).foregroundStyle(SMKColor.inkMuted)
                 }
                 card("通知方式") {
                     Label("手機本機通知", systemImage: "bell")
@@ -87,6 +101,7 @@ struct PriceAlertPreview: View {
         .navigationTitle("到價提醒").navigationBarTitleDisplayMode(.inline)
         .catalogShortcuts()
         .onAppear {
+            watchDrop = alerts.watchingDrop(for: product.id)
             if let existing = alerts.target(for: product.id) { targetInput = String(existing) }
         }
     }

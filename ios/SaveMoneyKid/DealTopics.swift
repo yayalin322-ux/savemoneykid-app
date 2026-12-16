@@ -131,13 +131,15 @@ struct DealTopicView: View {
         let calendar = Calendar.current
         let month = calendar.date(byAdding: .month, value: monthOffset, to: .now) ?? .now
         let days = calendar.range(of: .day, in: .month, for: month)?.count ?? 30
-        let firstWeekday = calendar.component(.weekday, from: calendar.date(from: calendar.dateComponents([.year, .month], from: month)) ?? month)
+        let yearMonth = calendar.dateComponents([.year, .month], from: month)
+        let firstOfMonth = calendar.date(from: DateComponents(year: yearMonth.year, month: yearMonth.month, day: 1)) ?? month
+        let firstWeekday = calendar.component(.weekday, from: firstOfMonth)
         let monthEvents = events.events.filter {
             $0.date.map { calendar.isDate($0, equalTo: month, toGranularity: .month) } ?? false
         }
-        let eventDays: Set<Int> = Set(monthEvents.compactMap {
-            $0.date.map { calendar.component(.day, from: $0) }
-        })
+        let eventCounts: [Int: Int] = monthEvents.reduce(into: [Int: Int]()) { result, event in
+            if let date = event.date { result[calendar.component(.day, from: date), default: 0] += 1 }
+        }
         return VStack(alignment: .leading, spacing: 13) {
             HStack {
                 Button { monthOffset -= 1 } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }
@@ -166,18 +168,23 @@ struct DealTopicView: View {
                     Color.clear.frame(height: 40).accessibilityHidden(true)
                 }
                 ForEach(1...days, id: \.self) { date in
-                    let hasEvent = eventDays.contains(date)
+                    let count = eventCounts[date] ?? 0
+                    // 底色深淺 = 當天優惠數量:1 件淡、2–3 件中、4 件以上最深
+                    let fill: Color = selectedDay == date ? SMKColor.yellow
+                        : count == 0 ? .clear
+                        : count == 1 ? SMKColor.peach
+                        : count <= 3 ? SMKColor.coral.opacity(0.35)
+                        : SMKColor.coral.opacity(0.6)
                     Button { selectedDay = date } label: {
                         Text("\(date)").font(SMKFont.caption(14))
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .background(selectedDay == date ? SMKColor.yellow : (hasEvent ? SMKColor.peach : .clear),
-                                        in: RoundedRectangle(cornerRadius: 8))
+                            .background(fill, in: RoundedRectangle(cornerRadius: 8))
                     }.buttonStyle(.plain)
-                        .accessibilityLabel(hasEvent ? "\(date) 日，有優惠活動" : "\(date) 日")
+                        .accessibilityLabel(count > 0 ? "\(date) 日，有 \(count) 個優惠活動" : "\(date) 日")
                         .accessibilityAddTraits(selectedDay == date ? .isSelected : [])
                 }
             }
-            Text("有底色的日期有優惠活動（與網站日曆同一來源）。黃色是目前選取的日期。")
+            Text("底色越深表示當天優惠越多（與網站日曆同一來源）。黃色是目前選取的日期。")
                 .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
             if let selectedDay {
                 Text("\(selectedDay) 日的優惠").font(SMKFont.heading(17))
@@ -237,6 +244,7 @@ struct DealTopicView: View {
 
 struct SiteEventDetailView: View {
     let event: SiteEvent
+    @Environment(\.openURL) private var openURL
 
     private var plainContent: String {
         event.content
@@ -244,26 +252,66 @@ struct SiteEventDetailView: View {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private var parsed: (body: String, period: String?, source: URL?) {
+        var period: String?
+        var source: URL?
+        let lines = plainContent.components(separatedBy: .newlines).compactMap { raw -> String? in
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            guard !line.isEmpty else { return nil }
+            if line.hasPrefix("來源") {
+                if let range = line.range(of: "https?://[^\\s]+", options: .regularExpression) {
+                    source = URL(string: String(line[range]))
+                }
+                return nil
+            }
+            if line.hasPrefix("檔期") {
+                period = String(line.dropFirst(2)).trimmingCharacters(in: CharacterSet(charactersIn: "：: "))
+                return nil
+            }
+            return line
+        }
+        return (lines.joined(separator: "\n"), period, source)
+    }
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(event.badge).font(SMKFont.caption(13)).foregroundStyle(SMKColor.coral)
-                Text(event.title).font(SMKFont.heading(21))
+            VStack(alignment: .leading, spacing: 14) {
+                Text(event.badge)
+                    .font(SMKFont.body(13, weight: .bold)).foregroundStyle(SMKColor.coral)
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(SMKColor.peach, in: Capsule())
+                Text(event.title).font(SMKFont.title(22))
                 if !event.dateText.isEmpty {
                     Label(event.dateText, systemImage: "calendar")
+                        .font(SMKFont.body(16, weight: .semibold))
+                }
+                if let period = parsed.period, !period.isEmpty {
+                    Label("檔期：\(period)", systemImage: "hourglass")
                         .font(SMKFont.body(14)).foregroundStyle(SMKColor.inkMuted)
                 }
-                if !event.summary.isEmpty {
-                    Text(event.summary).font(SMKFont.body(15, weight: .semibold))
-                        .padding(12).hardCard(fill: SMKColor.peach)
+                if !event.summary.isEmpty, event.summary != event.title {
+                    Text(event.summary)
+                        .font(SMKFont.body(16, weight: .semibold))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(14).hardCard(fill: SMKColor.peach)
                 }
-                if !plainContent.isEmpty {
-                    Text(plainContent).font(SMKFont.body(14))
+                if !parsed.body.isEmpty {
+                    Text(parsed.body)
+                        .font(SMKFont.body(15)).lineSpacing(5)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(14).hardCard()
+                }
+                if let source = parsed.source {
+                    Button { openURL(source) } label: {
+                        Label("查看原始公告", systemImage: "safari")
+                    }
+                    .buttonStyle(HardButtonStyle())
+                    .accessibilityHint("在瀏覽器開啟來源網頁")
                 }
             }
             .foregroundStyle(SMKColor.ink)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16).padding(.bottom, 24)
+            .padding(16).padding(.bottom, 28)
         }
         .background(SMKColor.paper.ignoresSafeArea())
         .navigationTitle("優惠詳情").navigationBarTitleDisplayMode(.inline)

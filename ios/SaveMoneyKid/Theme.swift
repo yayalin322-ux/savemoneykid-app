@@ -86,6 +86,13 @@ extension View {
 }
 
 // 硬式按鈕: 黃底、按下時投影消失(像網站按鈕的壓下效果)
+extension Animation {
+    /// Spotify 式滑順彈性:畫面切換、卡片互動統一用這個。
+    static let smkSpring = Animation.spring(response: 0.35, dampingFraction: 0.82)
+    /// 按壓回彈:按鈕按下時的快速彈性。
+    static let smkPress = Animation.spring(response: 0.22, dampingFraction: 0.6)
+}
+
 struct HardButtonStyle: ButtonStyle {
     var fill: Color = SMKColor.yellow
     var isEnabled: Bool = true
@@ -110,6 +117,43 @@ struct HardButtonStyle: ButtonStyle {
             )
             .offset(x: configuration.isPressed ? 3 : 0,
                     y: configuration.isPressed ? 4 : 0)
-            .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.smkPress, value: configuration.isPressed)
+    }
+}
+
+// MARK: - 左滑移除:所有列表資料共用(購物車、支出明細等);滑過門檻直接刪,沒過就彈回
+struct SwipeToRemove<Content: View>: View {
+    let remove: () -> Void
+    @ViewBuilder var content: Content
+    @State private var offset: CGFloat = 0
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(SMKColor.coral)
+                .overlay(alignment: .trailing) {
+                    Image(systemName: "trash.fill").foregroundStyle(.white)
+                        .padding(.trailing, 24)
+                }
+                .opacity(offset < -8 ? 1 : 0)
+            content
+                .offset(x: min(0, offset))
+                .gesture(
+                    DragGesture(minimumDistance: 20)
+                        .onChanged { gesture in
+                            guard abs(gesture.translation.width) > abs(gesture.translation.height) else { return }
+                            offset = min(0, gesture.translation.width)
+                        }
+                        .onEnded { _ in
+                            if offset < -88 {
+                                withAnimation(.smkSpring) { remove() }
+                                offset = 0
+                            } else {
+                                withAnimation(.smkSpring) { offset = 0 }
+                            }
+                        }
+                )
+        }
     }
 }
