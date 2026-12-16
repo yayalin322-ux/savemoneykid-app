@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import AVFoundation
 
 // MARK: - 動畫回顧:IG 限動式多段播放(週/月/年),點右跳下一段、點左回上一段、左右滑切換,
 // 頂部分段進度條、每段自動播放;每段都能分享成 9:16 直式圖片(IG 限動 / LINE)。
@@ -91,6 +92,8 @@ struct ReviewSegment: Identifiable {
     let sub: String
     var bars: [(name: String, ratio: Double, value: String)] = []
     var fill: Color = SMKColor.card
+    /// 總額段用:影片裡數字從 0 跑到這個值。
+    var countTarget: Int? = nil
 }
 
 /// 依統計組出約 15 頁有意義的內容;資料不足的頁會自動略過。
@@ -117,16 +120,38 @@ enum ReviewSegments {
         "其他": "雜支最能藏錢,記下來就贏一半。"
     ]
 
-    static func build(_ s: PeriodSummary) -> [ReviewSegment] {
+    static func build(_ s: PeriodSummary, products: [Product], cartSavings: Int) -> [ReviewSegment] {
         var list: [ReviewSegment] = []
+        let shop = ProductViewLog.stats()
+        let eventStats = EventViewLog.stats()
+
+        // 足跡主軸:這段時間你在 App 裡做了什麼
         list.append(ReviewSegment(style: .cover, label: "省錢屁孩日記",
                                   headline: s.cardTitle, sub: s.rangeText, fill: SMKColor.yellow))
+        if shop.distinct > 0 {
+            list.append(ReviewSegment(style: .number, label: "你的足跡",
+                                      headline: "逛了 \(shop.distinct) 件商品",
+                                      sub: "共點開 \(shop.opens) 次", fill: SMKColor.card))
+        }
+        for viewed in ProductViewLog.top(2, in: products) {
+            list.append(ReviewSegment(style: .note, label: "最常逛的商品",
+                                      headline: viewed.product.name,
+                                      sub: "這陣子點開看了 \(viewed.count) 次",
+                                      fill: SMKColor.card))
+        }
+        if eventStats.count > 0 {
+            list.append(ReviewSegment(style: .note, label: "你的足跡",
+                                      headline: "關注了 \(eventStats.count) 個優惠檔期",
+                                      sub: eventStats.latestTitle.map { "最近看：\($0)" } ?? "好康日曆同步自本站",
+                                      fill: SMKColor.card))
+        }
+        list.append(ReviewSegment(style: .number, label: "你的足跡",
+                                  headline: "記了 \(s.count) 筆帳",
+                                  sub: "每一筆都算數", fill: SMKColor.card))
         list.append(ReviewSegment(style: .number, label: s.spentTitle,
                                   headline: "NT$\(s.total.formatted())",
-                                  sub: "共 \(s.count) 筆紀錄", fill: SMKColor.card))
-        list.append(ReviewSegment(style: .number, label: "記帳次數",
-                                  headline: "\(s.count) 筆",
-                                  sub: "每一筆都算數", fill: SMKColor.card))
+                                  sub: "共 \(s.count) 筆紀錄", fill: SMKColor.card,
+                                  countTarget: s.total))
         list.append(ReviewSegment(style: .number, label: "平均消費",
                                   headline: "\(s.averageLabel) NT$\(s.averageValue.formatted())",
                                   sub: "看平均,抓節奏", fill: SMKColor.card))
@@ -158,23 +183,17 @@ enum ReviewSegments {
                                           fill: SMKColor.peach))
             }
         }
-        let ordinals = ["最大一筆", "第二大筆", "第三大筆"]
-        for (index, entry) in s.topExpenses.enumerated() {
-            let name = entry.subcategory.map { "\(entry.category.rawValue) · \($0)" } ?? entry.category.rawValue
-            list.append(ReviewSegment(style: .expense, label: ordinals[index],
-                                      headline: "NT$\(entry.amount.formatted())",
-                                      sub: "\(name) · \(entry.date.formatted(.dateTime.month().day()))",
+        if let biggest = s.biggest {
+            let name = biggest.subcategory.map { "\(biggest.category.rawValue) · \($0)" } ?? biggest.category.rawValue
+            list.append(ReviewSegment(style: .expense, label: "最大一筆",
+                                      headline: "NT$\(biggest.amount.formatted())",
+                                      sub: "\(name) · \(biggest.date.formatted(.dateTime.month().day()))",
                                       fill: SMKColor.card))
         }
-        if let frequent = s.mostFrequent, frequent.count > 1 {
-            list.append(ReviewSegment(style: .note, label: "消費習慣",
-                                      headline: "最常記「\(frequent.name)」",
-                                      sub: "這段記了 \(frequent.count) 次", fill: SMKColor.card))
-        }
-        if let day = s.biggestDay {
-            list.append(ReviewSegment(style: .note, label: "消費習慣",
-                                      headline: "\(day.label) 花最多",
-                                      sub: "那天共 NT$\(day.amount.formatted())", fill: SMKColor.card))
+        if cartSavings > 0 {
+            list.append(ReviewSegment(style: .number, label: "會省的本事",
+                                      headline: "約省下 NT$\(cartSavings.formatted())",
+                                      sub: "購物車裡的商品比 30 天高點便宜的估算", fill: SMKColor.yellow))
         }
         if let top = s.topCategories.first, let tip = tips[top.name] {
             list.append(ReviewSegment(style: .note, label: "省錢小提醒",
@@ -190,15 +209,40 @@ enum ReviewSegments {
 // MARK: 單頁畫面(播放中與分享圖共用)
 struct ReviewSegmentView: View {
     let segment: ReviewSegment
+    /// 影片逐格渲染用的進度 0...1;nil = 互動播放(全開)。
+    var videoProgress: Double? = nil
+
+    private func easeOut(_ x: Double) -> Double { 1 - pow(1 - min(max(x, 0), 1), 3) }
+    /// 進場動畫進度(前 28% 完成)。
+    private var entrance: Double {
+        guard let p = videoProgress else { return 1 }
+        return easeOut(p / 0.28)
+    }
+    /// 長條生長進度(15%–55%)。
+    private var barProgress: Double {
+        guard let p = videoProgress else { return 1 }
+        return easeOut((p - 0.15) / 0.4)
+    }
+    private var headlineText: String {
+        if let p = videoProgress, let target = segment.countTarget {
+            let value = Int(Double(target) * easeOut(p / 0.45))
+            return "NT$\(value.formatted())"
+        }
+        return segment.headline
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(segment.label).font(SMKFont.heading(15)).foregroundStyle(SMKColor.inkMuted)
+                .opacity(entrance)
+                .offset(y: (1 - entrance) * 12)
             Spacer()
-            Text(segment.headline)
+            Text(headlineText)
                 .font(segment.style == .number || segment.style == .expense ? SMKFont.title(44) : SMKFont.title(34))
                 .foregroundStyle(SMKColor.ink)
                 .minimumScaleFactor(0.5).lineLimit(2)
+                .opacity(entrance)
+                .scaleEffect(0.85 + entrance * 0.15)
             if !segment.bars.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(Array(segment.bars.enumerated()), id: \.offset) { index, bar in
@@ -211,20 +255,22 @@ struct ReviewSegmentView: View {
                             GeometryReader { geo in
                                 RoundedRectangle(cornerRadius: 6)
                                     .fill(SMKColor.coral)
-                                    .frame(width: geo.size.width * min(max(bar.ratio, 0), 1))
+                                    .frame(width: geo.size.width * min(max(bar.ratio * barProgress, 0), 1))
                                     .overlay(alignment: .leading) {
                                         RoundedRectangle(cornerRadius: 6).stroke(SMKColor.ink, lineWidth: 1.5)
-                                            .frame(width: geo.size.width * min(max(bar.ratio, 0), 1))
+                                            .frame(width: geo.size.width * min(max(bar.ratio * barProgress, 0), 1))
                                     }
                             }
                             .frame(height: 14)
                         }
                         .padding(.top, index == 0 ? 16 : 0)
+                        .opacity(entrance)
                     }
                 }
             }
             Text(segment.sub).font(SMKFont.body(15)).foregroundStyle(SMKColor.inkMuted)
                 .padding(.top, 14)
+                .opacity(entrance)
             Spacer()
             Text("省錢屁孩日記 · 金額只存在你的手機")
                 .font(SMKFont.caption(12)).foregroundStyle(SMKColor.inkMuted)
@@ -245,6 +291,10 @@ struct PeriodReviewView: View {
     @State private var progress: Double = 0
     @State private var paused = false
     @State private var shareImage: ShareImage?
+    @State private var shareVideo: ShareFile?
+    @EnvironmentObject private var catalog: CatalogStore
+    @EnvironmentObject private var store: LocalStore
+    @State private var videoProgress: Double?
 
     private let holdSeconds: Double = 4
     private let ticker = Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()
@@ -259,14 +309,21 @@ struct PeriodReviewView: View {
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
         }
-        .onAppear { segments = ReviewSegments.build(summary) }
+        .onAppear {
+            let savings = store.data.cartRows(in: catalog.products)
+                .reduce(0) { $0 + max($1.product.highestPrice - $1.product.price, 0) * $1.quantity }
+            segments = ReviewSegments.build(summary, products: catalog.products, cartSavings: savings)
+        }
         .onReceive(ticker) { _ in
-            guard !paused, !segments.isEmpty, shareImage == nil else { return }
+            guard !paused, !segments.isEmpty, shareImage == nil, shareVideo == nil, videoProgress == nil else { return }
             progress += 0.05 / holdSeconds
             if progress >= 1 { advance() }
         }
         .sheet(item: $shareImage) { item in
             ActivityView(items: [item.image]) { shareImage = nil }
+        }
+        .sheet(item: $shareVideo) { item in
+            ActivityView(items: [item.url]) { shareVideo = nil }
         }
     }
 
@@ -325,6 +382,15 @@ struct PeriodReviewView: View {
                 Label("分享這段成圖片", systemImage: "square.and.arrow.up")
             }
             .buttonStyle(HardButtonStyle())
+            Button { makeVideo() } label: {
+                if let videoProgress {
+                    Label("影片產生中 \(Int(videoProgress * 100))%", systemImage: "film")
+                } else {
+                    Label("分享完整影片", systemImage: "film")
+                }
+            }
+            .buttonStyle(HardButtonStyle(fill: SMKColor.card, isEnabled: videoProgress == nil))
+            .disabled(videoProgress != nil)
             HStack {
                 Text("點左回上段 · 點右跳下段 · 左右滑也可以")
                     .font(SMKFont.caption(12)).foregroundStyle(SMKColor.inkMuted)
@@ -337,7 +403,7 @@ struct PeriodReviewView: View {
 
     private func advance() {
         if index < segments.count - 1 {
-            withAnimation(.smkSpring) { index += 1; progress = 0 }
+            withAnimation(.springIfEnabled) { index += 1; progress = 0 }
         } else {
             progress = 1 // 最後一段播完就停住
             paused = true
@@ -345,7 +411,20 @@ struct PeriodReviewView: View {
     }
 
     private func back() {
-        withAnimation(.smkSpring) { index = max(index - 1, 0); progress = 0 }
+        withAnimation(.springIfEnabled) { index = max(index - 1, 0); progress = 0 }
+    }
+
+    /// 把全部段落錄成 720×1280(9:16)MP4,每段約 2.2 秒。
+    private func makeVideo() {
+        guard videoProgress == nil, !segments.isEmpty else { return }
+        videoProgress = 0
+        Task { @MainActor in
+            let url = await ReviewVideoRenderer.render(segments: segments) { done in
+                videoProgress = done
+            }
+            videoProgress = nil
+            if let url { shareVideo = ShareFile(url: url) }
+        }
     }
 
     /// 把目前這段輸出成 1080×1920(9:16)直式圖。
@@ -377,4 +456,84 @@ struct ActivityView: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
+}
+
+/// sheet(item:) 用的影片檔包裝。
+struct ShareFile: Identifiable {
+    let url: URL
+    var id: String { url.absoluteString }
+}
+
+// MARK: - 回顧影片合成:逐段逐格用 ImageRenderer 出圖,AVAssetWriter 編成 MP4
+// 內容依每個人自己的記帳資料產生,沒有範例資料;全在本機完成。
+@MainActor
+enum ReviewVideoRenderer {
+    private static let size = CGSize(width: 720, height: 1280) // 9:16
+    private static let fps: Int32 = 10
+    private static let secondsPerSegment = 2.2
+
+    static func render(segments: [ReviewSegment], progress: @MainActor (Double) -> Void) async -> URL? {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("smk-review-\(UUID().uuidString).mp4")
+        guard let writer = try? AVAssetWriter(url: url, fileType: .mp4) else { return nil }
+        let settings: [String: Any] = [
+            AVVideoCodecKey: AVVideoCodecType.h264,
+            AVVideoWidthKey: Int(size.width),
+            AVVideoHeightKey: Int(size.height)
+        ]
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32ARGB
+        ])
+        writer.add(input)
+        writer.startWriting()
+        writer.startSession(atSourceTime: .zero)
+
+        let framesPerSegment = Int(Double(fps) * secondsPerSegment)
+        let totalFrames = segments.count * framesPerSegment
+        var frame: Int64 = 0
+        for segment in segments {
+            for f in 0..<framesPerSegment {
+                let p = Double(f) / Double(framesPerSegment - 1)
+                autoreleasepool {
+                    let view = ReviewSegmentView(segment: segment, videoProgress: p)
+                        .frame(width: size.width / 2, height: size.height / 2)
+                    let renderer = ImageRenderer(content: view)
+                    renderer.scale = 2
+                    if let image = renderer.uiImage, let buffer = image.videoPixelBuffer() {
+                        while !input.isReadyForMoreMediaData { }
+                        adaptor.append(buffer, withPresentationTime: CMTime(value: frame, timescale: fps))
+                    }
+                }
+                frame += 1
+                if frame % 5 == 0 {
+                    progress(Double(frame) / Double(totalFrames))
+                    try? await Task.sleep(for: .milliseconds(1)) // 讓進度條有機會重繪
+                }
+            }
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+        return writer.status == .completed ? url : nil
+    }
+}
+
+private extension UIImage {
+    /// 轉成 AVAssetWriter 能收的像素緩衝。
+    func videoPixelBuffer() -> CVPixelBuffer? {
+        guard let cgImage else { return nil }
+        let width = cgImage.width
+        let height = cgImage.height
+        var buffer: CVPixelBuffer?
+        CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32ARGB, nil, &buffer)
+        guard let buffer else { return nil }
+        CVPixelBufferLockBaseAddress(buffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return nil }
+        let context = CGContext(data: base, width: width, height: height, bitsPerComponent: 8,
+                                bytesPerRow: CVPixelBufferGetBytesPerRow(buffer), space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue)
+        context?.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return buffer
+    }
 }

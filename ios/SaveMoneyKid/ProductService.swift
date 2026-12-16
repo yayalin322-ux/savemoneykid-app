@@ -142,92 +142,53 @@ final class CatalogStore: ObservableObject {
     func product(id: String) -> Product? { products.first { $0.id == id } }
 }
 
-// MARK: - 到價提醒（本機通知）
+// MARK: - 降價自動通知（本機通知,不用設定）
+// 追蹤範圍:購物車裡的商品 + 點開看過的商品。每次同步價格時,只要比上次看到的低就發本機通知。
+// 設定頁有一個總開關,關掉就不發(價格紀錄照樣更新,再打開不會補發舊降幅)。
 @MainActor
 final class PriceAlertStore: ObservableObject {
-    struct Alert: Codable, Equatable {
-        /// 目標價;0 表示只看降價、不設目標。
-        var target: Int
-        var lastNotifiedPrice: Int?
-        /// 有降價就通知(不用等到目標價)。
-        var watchDrop: Bool?
-        /// 上次同步看到的價格,降價通知用。
-        var lastSeenPrice: Int?
-    }
-
     static let shared = PriceAlertStore()
 
-    @Published private(set) var alerts: [String: Alert] = [:]
-    private let key = "smk.priceAlerts.v1"
+    /// 各商品上次同步看到的價格。
+    @Published private(set) var lastSeen: [String: Int] = [:]
+    private let key = "smk.priceDrops.v1"
 
     private init() {
         if let data = UserDefaults.standard.data(forKey: key),
-           let saved = try? JSONDecoder().decode([String: Alert].self, from: data) {
-            alerts = saved
+           let saved = try? JSONDecoder().decode([String: Int].self, from: data) {
+            lastSeen = saved
         }
     }
 
-    func target(for productID: String) -> Int? {
-        guard let target = alerts[productID]?.target, target > 0 else { return nil }
-        return target
-    }
-
-    func watchingDrop(for productID: String) -> Bool { alerts[productID]?.watchDrop == true }
-
-    func set(productID: String, target: Int) {
-        let existing = alerts[productID]
-        alerts[productID] = Alert(target: target, lastNotifiedPrice: existing?.lastNotifiedPrice,
-                                  watchDrop: existing?.watchDrop, lastSeenPrice: existing?.lastSeenPrice)
-        persist()
-        // 第一次儲存時才會向使用者請求通知權限。
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
-    }
-
-    /// 開關「有降價就通知」;從未設目標價的商品會建一筆 target=0(不做到價判斷)的提醒。
-    func setWatchDrop(productID: String, on: Bool) {
-        if var existing = alerts[productID] {
-            existing.watchDrop = on
-            if !on && existing.target == 0 {
-                alerts[productID] = nil
-            } else {
-                alerts[productID] = existing
-            }
-        } else if on {
-            alerts[productID] = Alert(target: 0, watchDrop: true)
+    /// 自動追蹤的商品:購物車 + 逛過的。
+    private var watchedIDs: Set<String> {
+        var ids = ProductViewLog.allIDs()
+        if let data = UserDefaults.standard.data(forKey: "smk.localData.v1"),
+           let local = try? JSONDecoder().decode(LocalData.self, from: data) {
+            ids.formUnion(local.cartQuantities.keys)
         }
-        persist()
-        if on {
-            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
-        }
+        return ids
     }
 
-    func remove(productID: String) {
-        alerts[productID] = nil
-        persist()
-    }
-
-    /// 每次同步到最新價格後呼叫；價格低於目標且尚未對此價格通知過，就發本機通知。
+    /// 每次同步到最新價格後呼叫;追蹤中的商品比上次看到的低就發本機通知(第一次看到不發)。
     func evaluate(products: [Product]) {
+        let watched = watchedIDs
+        guard !watched.isEmpty else { return }
+        let enabled = UserPreferences.load().priceDropNotifications != false
         var changed = false
-        for product in products {
-            guard var alert = alerts[product.id] else { continue }
-            // 降價通知:比上次同步看到的價格低才推,第一次看到不推。
-            if alert.watchDrop == true, let seen = alert.lastSeenPrice, product.price < seen {
-                notifyDrop(product: product, from: seen)
+        for product in products where watched.contains(product.id) {
+            if let seen = lastSeen[product.id], product.price < seen, enabled {
+                notify(product: product, from: seen)
             }
-            alert.lastSeenPrice = product.price
-            if alert.target > 0, product.price <= alert.target,
-               alert.lastNotifiedPrice != product.price {
-                notify(product: product, target: alert.target)
-                alert.lastNotifiedPrice = product.price
+            if lastSeen[product.id] != product.price {
+                lastSeen[product.id] = product.price
+                changed = true
             }
-            alerts[product.id] = alert
-            changed = true
         }
         if changed { persist() }
     }
 
-    private func notifyDrop(product: Product, from oldPrice: Int) {
+    private func notify(product: Product, from oldPrice: Int) {
         let content = UNMutableNotificationContent()
         content.title = "追蹤商品降價了"
         content.body = "\(product.name) 從 NT$\(oldPrice.formatted()) 降到 NT$\(product.price.formatted())。"
@@ -238,19 +199,8 @@ final class PriceAlertStore: ObservableObject {
         UNUserNotificationCenter.current().add(request)
     }
 
-    private func notify(product: Product, target: Int) {
-        let content = UNMutableNotificationContent()
-        content.title = "到價提醒"
-        content.body = "\(product.name) 現在 NT$\(product.price.formatted())，已低於你的目標 NT$\(target.formatted())。"
-        content.sound = .default
-        let request = UNNotificationRequest(identifier: "smk.priceAlert.\(product.id)",
-                                            content: content,
-                                            trigger: NotificationTiming.quietHoursTrigger)
-        UNUserNotificationCenter.current().add(request)
-    }
-
     private func persist() {
-        if let data = try? JSONEncoder().encode(alerts) {
+        if let data = try? JSONEncoder().encode(lastSeen) {
             UserDefaults.standard.set(data, forKey: key)
         }
     }

@@ -38,6 +38,21 @@
 
 - 記帳週／月／年都有「動畫回顧」：IG 限動式多段播放（約 15 頁：封面、總額、筆數、平均、與上期比、前三類總覽、各類別一頁、最大三筆、最常記、花最多的一天、省錢小提醒、結尾；資料不足自動略過），頂部分段進度條、每段 4 秒自動前進、長按暫停、點左回上段、點右或往左滑跳下一段、往右滑回上一段；任何一段都能輸出 1080×1920(9:16) 直式分享圖，走系統分享表自己選 IG 限動或 LINE；圖片在本機產生，App 不上傳。
 
-- 記帳頁有「看帳推好康」：依本月花最多的分類用關鍵字比對本站商品挑 3 件（純本機規則，不聯網）；記帳時間細到幾點幾分（編輯器可選、明細顯示）；支出明細按日期分組（今天/昨天/日期星期）＋分類圖示；金額用數字扇形轉盤（千/百/十/個四位各一個 0-9 扇形轉盤，按住滑到數字放開），超過 9999 直接打字；「每天提醒我記帳」本機通知，時間看 App 打開＋記帳的整點分布取最活躍時段（無紀錄預設 21:00，每次開 App 重新推估）；半夜 0–7 點同步到的到價/降價通知延到她活躍的整點再發；到價提醒頁加「有降價就通知我」，每次同步比上次看到的價格低就發本機通知。
+- 記帳頁有「看帳推好康」：依本月花最多的分類用關鍵字比對本站商品挑 3 件（純本機規則，不聯網）；記帳時間細到幾點幾分（編輯器可選、明細顯示）；支出明細按日期分組（今天/昨天/日期星期）＋分類圖示；金額用數字扇形轉盤（千/百/十/個四位各一個 0-9 扇形轉盤，按住滑到數字放開，數字正向帶圓底），超過 9999 直接打字；「每天提醒我記帳」本機通知，時間看 App 打開＋記帳的整點分布取最活躍時段（無紀錄預設 21:00，每次開 App 重新推估）；半夜 0–7 點同步到的到價/降價通知延到她活躍的整點再發；到價提醒頁加「有降價就通知我」，每次同步比上次看到的價格低就發本機通知。
 
 - 購物車商品列有圖片、整列可點進詳情；購物車與支出明細都支援左滑移除（共用 SwipeToRemove，滑過門檻直接刪、沒過彈回）；加入購物車時商品圖縮小飛進右上角購物車圖示；到價提醒的目標價格改用數字扇形轉盤（跟記帳金額同一個 AmountDialRow），超過 9999 直接打字。
+
+- 手勢記帳分類是圓形放射選單：滑到分類原地彈出細分扇區＋「不分細」，轉到扇區放開存細分、放中間直接存不選細分、滑出圓外放開取消；轉盤彈出為彈性縮放淡入，其他格變淡；存檔提示音改柔和（系統音 1057）；卡片不再裁切彈出層。
+
+- 動畫回顧可「分享完整影片」：本機把全部段落逐格渲染（ImageRenderer）＋AVAssetWriter 編成 720×1280(9:16) MP4，每段約 2.2 秒、總額跑數字、長條生長都真的動，內容依本人記帳與瀏覽資料產生；段落新增「最常逛的商品」（本機記錄商品詳情點開次數，取前兩名）。產生時顯示進度百分比，完成走系統分享表。
+
+- 到價提醒設定頁移除，改全自動降價通知：追蹤範圍＝購物車＋逛過的商品，每次同步比上次看到的價格低就發本機通知（第一次看到的價格不發、半夜延到活躍時段），設定頁只有一個總開關（預設開，首次回前景請求一次權限）；載具卡與小工具改滿版照片＋貼底白底黑條條碼，不留邊緣無裝飾，小工具內距移除。
+
+- 「查看原始公告」改成 App 內瀏覽器（SFSafariViewController 從下方滑上來），不跳出 App，裡面可再選到 Safari 開。
+
+- 新手導覽:問答後第一次進 App 播四頁導覽(逛好康/手勢記帳/載具/動畫回顧),只播一次。設定頁新增通知區塊(降價自動通知、每天記帳提醒)、減少動畫效果開關、問題回報入口。
+- 問題回報 API v1:POST https://deals.yayalin.com/api/feedback,帶 Idempotency-Key(每筆草稿一個 UUID,重試沿用),body {content, category(bug/feedback/other), appVersion, platform(ios), clientTime},回 201(重試 200){id, createdAt, receiptToken};receiptToken 存 Keychain;GET /api/feedback/{id} 帶 Bearer token → {status(new/replied), replies[]},App 內「我的回報」顯示;表單提示勿填敏感資料。網站端上線前送出會得到「即將開放」提示。
+
+- Google 登入:Google Cloud 專案 savemoneykid-app(她的帳號,OAuth 同意畫面 App 名「省錢屁孩日記」、外部、支援與聯絡信箱 yayalin322@gmail.com);iOS 用戶端 Bundle ID tw.savemoneykid.app。App 端接 GoogleSignIn-iOS(SPM,7.0.0 upToNextMajor),Info.plist 寫 GIDClientID＋REVERSED_CLIENT_ID URL scheme;設定頁「帳號」卡可登入/登出,ID token 存 Keychain 預留換網站 session。雲端同步 API v1 契約見 SyncService.swift 註解(POST /api/auth/google 換 session;GET/PUT /api/sync/{ledger|cart|preferences} 全文件 last-write-wins,revision 409 重試;推薦資料伺服器推導);SyncService.enabled=false,網站端上線前 App 不上傳任何資料。
+
+- Sign in with Apple 與 Google 並列:entitlements 加 com.apple.developer.applesignin;帳號卡有官方 SignInWithAppleButton;Apple identity token 存 Keychain(姓名/email 只有第一次授權會給,之後用本機存的);第一次打開流程改為 法律頁 → 登入門(Google/Apple 登入或「先不登入,直接開始」)→ 問答 → 新手導覽 → 主畫面。Xcode 自動簽名會在下次建置時自動在 App ID 開 Sign in with Apple,不用手動上開發者入口。

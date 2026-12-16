@@ -12,7 +12,7 @@ def oid(name: str) -> str:
 APP_SOURCES = [
     "SaveMoneyKidApp.swift", "Theme.swift", "Models.swift",
     "OnboardingView.swift", "LegalView.swift", "HomeView.swift", "ProductDetailView.swift",
-    "CarrierView.swift", "SettingsView.swift", "LocalStore.swift", "ProductService.swift", "ImageCache.swift", "ExpenseViews.swift", "CartView.swift", "CatalogNavigation.swift", "DealTopics.swift", "CarrierCode.swift", "PriceAlertPreview.swift", "WeeklyReviewView.swift",
+    "CarrierView.swift", "SettingsView.swift", "LocalStore.swift", "ProductService.swift", "ImageCache.swift", "ExpenseViews.swift", "CartView.swift", "CatalogNavigation.swift", "DealTopics.swift", "CarrierCode.swift", "WeeklyReviewView.swift", "FeedbackView.swift", "AuthManager.swift", "SyncService.swift",
 ]
 WIDGET_SOURCES = ["SaveMoneyKidWidget.swift", "../SaveMoneyKid/CarrierCode.swift"]
 
@@ -34,6 +34,7 @@ emit("/* Begin PBXBuildFile section */")
 for f in APP_SOURCES + WIDGET_SOURCES:
     emit(f'\t\t{oid("bf:"+f)} /* {f} in Sources */ = {{isa = PBXBuildFile; fileRef = {oid("fr:"+f)} /* {f} */; }};')
 emit(f'\t\t{oid("bf:embed-appex")} /* SaveMoneyKidWidget.appex in Embed App Extensions */ = {{isa = PBXBuildFile; fileRef = {oid("prod:widget")} /* SaveMoneyKidWidget.appex */; settings = {{ATTRIBUTES = (RemoveHeadersOnCopy, ); }}; }};')
+emit(f'\t\t{oid("bf:gsignin")} /* GoogleSignIn in Frameworks */ = {{isa = PBXBuildFile; productRef = {oid("spmprod:gsignin")} /* GoogleSignIn */; }};')
 emit("/* End PBXBuildFile section */")
 emit()
 
@@ -85,6 +86,8 @@ for t in ("app", "widget"):
     emit("\t\t\tisa = PBXFrameworksBuildPhase;")
     emit("\t\t\tbuildActionMask = 2147483647;")
     emit("\t\t\tfiles = (")
+    if t == "app":
+        emit(f'\t\t\t\t{oid("bf:gsignin")} /* GoogleSignIn in Frameworks */,')
     emit("\t\t\t);")
     emit("\t\t\trunOnlyForDeploymentPostprocessing = 0;")
     emit("\t\t};")
@@ -151,6 +154,9 @@ emit("\t\t\tdependencies = (")
 emit(f'\t\t\t\t{oid("dep:widget")} /* PBXTargetDependency */,')
 emit("\t\t\t);")
 emit("\t\t\tname = SaveMoneyKid;")
+emit("\t\t\tpackageProductDependencies = (")
+emit(f'\t\t\t\t{oid("spmprod:gsignin")} /* GoogleSignIn */,')
+emit("\t\t\t);")
 emit(f'\t\t\tproductReference = {oid("prod:app")} /* SaveMoneyKid.app */;')
 emit('\t\t\tproductType = "com.apple.product-type.application";')
 emit("\t\t};")
@@ -199,6 +205,9 @@ emit("\t\t\t\ten,")
 emit("\t\t\t\tBase,")
 emit("\t\t\t);")
 emit(f'\t\t\tmainGroup = {oid("group:main")};')
+emit("\t\t\tpackageReferences = (")
+emit(f'\t\t\t\t{oid("spmpkg:gsignin")} /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */,')
+emit("\t\t\t);")
 emit(f'\t\t\tproductRefGroup = {oid("group:products")} /* Products */;')
 emit('\t\t\tprojectDirPath = "";')
 emit('\t\t\tprojectRoot = "";')
@@ -208,6 +217,49 @@ emit(f'\t\t\t\t{oid("target:widget")} /* SaveMoneyKidWidget */,')
 emit("\t\t\t);")
 emit("\t\t};")
 emit("/* End PBXProject section */")
+emit()
+
+emit("/* Begin XCRemoteSwiftPackageReference section */")
+emit(f'\t\t{oid("spmpkg:gsignin")} /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */ = {{')
+emit("\t\t\tisa = XCRemoteSwiftPackageReference;")
+emit('\t\t\trepositoryURL = "https://github.com/google/GoogleSignIn-iOS";')
+emit("\t\t\trequirement = {")
+emit("\t\t\t\tkind = upToNextMajorVersion;")
+emit("\t\t\t\tminimumVersion = 7.0.0;")
+emit("\t\t\t};")
+emit("\t\t};")
+emit("/* End XCRemoteSwiftPackageReference section */")
+emit()
+emit("/* Begin XCSwiftPackageProductDependency section */")
+emit(f'\t\t{oid("spmprod:gsignin")} /* GoogleSignIn */ = {{')
+emit("\t\t\tisa = XCSwiftPackageProductDependency;")
+emit(f'\t\t\tpackage = {oid("spmpkg:gsignin")} /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */;')
+emit("\t\t\tproductName = GoogleSignIn;")
+emit("\t\t};")
+emit("/* End XCSwiftPackageProductDependency section */")
+emit()
+
+# ---- XCRemoteSwiftPackageReference ----
+emit("/* Begin XCRemoteSwiftPackageReference section */")
+emit(f'\t\t{oid("spmpkg:gsignin")} /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */ = {{')
+emit("\t\t\tisa = XCRemoteSwiftPackageReference;")
+emit('\t\t\trepositoryURL = "https://github.com/google/GoogleSignIn-iOS";')
+emit("\t\t\trequirement = {")
+emit("\t\t\t\tkind = upToNextMajorVersion;")
+emit("\t\t\t\tminimumVersion = 7.0.0;")
+emit("\t\t\t};")
+emit("\t\t};")
+emit("/* End XCRemoteSwiftPackageReference section */")
+emit()
+
+# ---- XCSwiftPackageProductDependency ----
+emit("/* Begin XCSwiftPackageProductDependency section */")
+emit(f'\t\t{oid("spmprod:gsignin")} /* GoogleSignIn */ = {{')
+emit("\t\t\tisa = XCSwiftPackageProductDependency;")
+emit(f'\t\t\tpackage = {oid("spmpkg:gsignin")} /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */;')
+emit("\t\t\tproductName = GoogleSignIn;")
+emit("\t\t};")
+emit("/* End XCSwiftPackageProductDependency section */")
 emit()
 
 # ---- PBXResourcesBuildPhase ----
@@ -274,10 +326,10 @@ APP_SETTINGS = {
     "CODE_SIGN_ENTITLEMENTS": "SaveMoneyKid/SaveMoneyKid.entitlements",
     "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
     "CODE_SIGN_STYLE": "Automatic",
-    "CURRENT_PROJECT_VERSION": "27",
+    "CURRENT_PROJECT_VERSION": "35",
     "INFOPLIST_FILE": "SaveMoneyKid/Info.plist",
     "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
-    "MARKETING_VERSION": "0.5.18",
+    "MARKETING_VERSION": "0.6.1",
     "PRODUCT_BUNDLE_IDENTIFIER": "tw.savemoneykid.app",
     "PRODUCT_NAME": "$(TARGET_NAME)",
     "SWIFT_EMIT_LOC_STRINGS": "YES",
@@ -287,10 +339,10 @@ APP_SETTINGS = {
 WIDGET_SETTINGS = {
     "CODE_SIGN_ENTITLEMENTS": "SaveMoneyKidWidget/SaveMoneyKidWidget.entitlements",
     "CODE_SIGN_STYLE": "Automatic",
-    "CURRENT_PROJECT_VERSION": "27",
+    "CURRENT_PROJECT_VERSION": "35",
     "INFOPLIST_FILE": "SaveMoneyKidWidget/Info.plist",
     "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
-    "MARKETING_VERSION": "0.5.18",
+    "MARKETING_VERSION": "0.6.1",
     "PRODUCT_BUNDLE_IDENTIFIER": "tw.savemoneykid.app.widget",
     "PRODUCT_NAME": "$(TARGET_NAME)",
     "SKIP_INSTALL": "YES",

@@ -1,4 +1,5 @@
 import SwiftUI
+import SafariServices
 
 // MARK: - 逛好康主題入口（全部接正式商品 API 資料，無範例內容）
 enum DealTopic: String, CaseIterable, Codable, Identifiable {
@@ -244,7 +245,7 @@ struct DealTopicView: View {
 
 struct SiteEventDetailView: View {
     let event: SiteEvent
-    @Environment(\.openURL) private var openURL
+    @State private var safariLink: SafariLink?
 
     private var plainContent: String {
         event.content
@@ -302,11 +303,11 @@ struct SiteEventDetailView: View {
                         .padding(14).hardCard()
                 }
                 if let source = parsed.source {
-                    Button { openURL(source) } label: {
+                    Button { safariLink = SafariLink(url: source) } label: {
                         Label("查看原始公告", systemImage: "safari")
                     }
                     .buttonStyle(HardButtonStyle())
-                    .accessibilityHint("在瀏覽器開啟來源網頁")
+                    .accessibilityHint("在 App 內開啟來源網頁，可再選到 Safari")
                 }
             }
             .foregroundStyle(SMKColor.ink)
@@ -315,6 +316,27 @@ struct SiteEventDetailView: View {
         }
         .background(SMKColor.paper.ignoresSafeArea())
         .navigationTitle("優惠詳情").navigationBarTitleDisplayMode(.inline)
+        .onAppear { EventViewLog.record(event) }
+        .sheet(item: $safariLink) { link in
+            SafariView(url: link.url)
+        }
         .catalogShortcuts()
     }
+}
+
+// MARK: - App 內瀏覽器:從下方滑上來,右上角可再選「在 Safari 開啟」
+struct SafariView: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> SFSafariViewController {
+        SFSafariViewController(url: url)
+    }
+
+    func updateUIViewController(_ uiViewController: SFSafariViewController, context: Context) {}
+}
+
+/// sheet(item:) 用的連結包裝。
+struct SafariLink: Identifiable {
+    let url: URL
+    var id: String { url.absoluteString }
 }

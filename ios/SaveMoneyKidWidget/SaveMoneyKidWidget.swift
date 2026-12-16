@@ -46,7 +46,6 @@ struct CarrierWidgetView: View {
                     .accessibilityLabel("未顯示載具，點一下開啟 App")
             }
         }
-        .padding(11)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .containerBackground(CarrierWidgetColors.background(entry.style, dark: colorScheme == .dark), for: .widget)
         .widgetURL(URL(string: "savemoneykid://carrier"))

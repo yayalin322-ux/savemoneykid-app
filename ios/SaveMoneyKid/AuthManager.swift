@@ -1,0 +1,160 @@
+import SwiftUI
+import Security
+import GoogleSignIn
+import AuthenticationServices
+
+// MARK: - 帳號登入(Google 用 savemoneykid-app 專案的 iOS 用戶端;Apple 用 Sign in with Apple)
+// 兩家的 ID token 都存 Keychain,之後用來換網站 session(同步 API v1)。
+
+@MainActor
+final class AuthManager: ObservableObject {
+    static let shared = AuthManager()
+
+    struct Profile: Codable, Equatable {
+        /// "google" 或 "apple"。
+        let provider: String
+        let sub: String
+        let email: String
+        let name: String
+    }
+
+    @Published private(set) var profile: Profile?
+    @Published private(set) var busy = false
+    @Published var lastError: String?
+    private let profileKey = "smk.accountProfile.v1"
+
+    private init() {
+        if let data = UserDefaults.standard.data(forKey: profileKey),
+           let saved = try? JSONDecoder().decode(Profile.self, from: data) {
+            profile = saved
+        }
+    }
+
+    private func saveProfile(_ value: Profile) {
+        profile = value
+        if let data = try? JSONEncoder().encode(value) {
+            UserDefaults.standard.set(data, forKey: profileKey)
+        }
+        lastError = nil
+    }
+
+    // MARK: Google
+
+    /// App 啟動時還原登入狀態。
+    func restore() async {
+        guard GIDSignIn.sharedInstance.hasPreviousSignIn() else { return }
+        do {
+            let user = try await GIDSignIn.sharedInstance.restorePreviousSignIn().user
+            if let token = user.idToken?.tokenString { GoogleTokenVault.save(token) }
+        } catch { /* 還原失敗就保持登出 */ }
+    }
+
+    func signInWithGoogle() async {
+        guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+              let root = scene.windows.first?.rootViewController else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: root)
+            let user = result.user
+            saveProfile(Profile(provider: "google", sub: user.userID ?? "",
+                                email: user.profile?.email ?? "",
+                                name: user.profile?.name ?? ""))
+            if let token = user.idToken?.tokenString { GoogleTokenVault.save(token) }
+        } catch {
+            lastError = "Google 沒有登入成功，請再試一次。"
+        }
+    }
+
+    // MARK: Apple
+
+    /// SignInWithAppleButton 的授權結果交給這裡處理。
+    func handleApple(result: Result<ASAuthorization, Error>) {
+        switch result {
+        case .success(let authorization):
+            guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential else { return }
+            if let tokenData = credential.identityToken,
+               let token = String(data: tokenData, encoding: .utf8) {
+                AppleTokenVault.save(token)
+            }
+            // Apple 只在第一次授權給姓名和 email;之後沿用本機存的資料。
+            let name = [credential.fullName?.givenName, credential.fullName?.familyName]
+                .compactMap { $0 }.joined()
+            let previous = profile?.provider == "apple" && profile?.sub == credential.user ? profile : nil
+            saveProfile(Profile(provider: "apple", sub: credential.user,
+                                email: credential.email ?? previous?.email ?? "",
+                                name: name.isEmpty ? (previous?.name ?? "") : name))
+        case .failure(let error):
+            if (error as? ASAuthorizationError)?.code != .canceled {
+                lastError = "Apple 沒有登入成功，請再試一次。"
+            }
+        }
+    }
+
+    // MARK: 登出
+
+    func signOut() {
+        if profile?.provider == "google" { GIDSignIn.sharedInstance.signOut() }
+        profile = nil
+        UserDefaults.standard.removeObject(forKey: profileKey)
+        GoogleTokenVault.clear()
+        AppleTokenVault.clear()
+    }
+}
+
+/// Google ID token 只存 Keychain(同步 API 上線後用來換 session)。
+enum GoogleTokenVault {
+    private static let service = "tw.savemoneykid.app.google"
+    private static let account = "idToken"
+
+    static func save(_ token: String) { TokenVault.save(token, service: service, account: account) }
+    static func load() -> String? { TokenVault.load(service: service, account: account) }
+    static func clear() { TokenVault.clear(service: service, account: account) }
+}
+
+/// Apple identity token 只存 Keychain。
+enum AppleTokenVault {
+    private static let service = "tw.savemoneykid.app.apple"
+    private static let account = "identityToken"
+
+    static func save(_ token: String) { TokenVault.save(token, service: service, account: account) }
+    static func load() -> String? { TokenVault.load(service: service, account: account) }
+    static func clear() { TokenVault.clear(service: service, account: account) }
+}
+
+/// Keychain 通用存取。
+enum TokenVault {
+    static func save(_ token: String, service: String, account: String) {
+        let base: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+        SecItemDelete(base as CFDictionary)
+        var insert = base
+        insert[kSecValueData as String] = Data(token.utf8)
+        SecItemAdd(insert as CFDictionary, nil)
+    }
+
+    static func load(service: String, account: String) -> String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true
+        ]
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+              let data = item as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func clear(service: String, account: String) {
+        let base: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+        SecItemDelete(base as CFDictionary)
+    }
+}

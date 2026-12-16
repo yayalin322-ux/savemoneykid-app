@@ -211,3 +211,104 @@ struct FlowLayout: Layout {
         }
     }
 }
+
+// MARK: - 新手導覽:問答之後第一次進 App 播一次(之後不再出現)
+struct TourView: View {
+    var onDone: () -> Void
+    @State private var page = 0
+    @State private var pulse = false
+
+    private let pages: [(icon: String, title: String, text: String)] = [
+        ("bag.fill", "逛好康", "酷澎價格每小時同步。降價排行、歷史低點、好康日曆都在這，逛過和購物車的商品降價會自動通知你。"),
+        ("hand.draw.fill", "滑一下就記一筆", "金額用數字轉盤滑出來，滑到分類原地彈出細分圓盤，放開就存好。左滑可以刪除任何一筆。"),
+        ("barcode", "手機載具放桌面", "載具條碼做成主畫面小工具，照片滿版、條碼白底黑條，結帳直接給店員掃。"),
+        ("play.rectangle.fill", "動畫回顧你的足跡", "每週、每月、每年都有 IG 限動式的動畫回顧，還能輸出成影片分享到限動或 LINE。")
+    ]
+
+    var body: some View {
+        VStack(spacing: 14) {
+            HStack {
+                Spacer()
+                Button("略過導覽") { onDone() }
+                    .font(SMKFont.body(14, weight: .semibold)).frame(minHeight: 44)
+            }
+            .padding(.horizontal, 16)
+            TabView(selection: $page) {
+                ForEach(pages.indices, id: \.self) { i in
+                    VStack(spacing: 18) {
+                        Image(systemName: pages[i].icon)
+                            .font(.system(size: 64))
+                            .foregroundStyle(SMKColor.coral)
+                            .scaleEffect(pulse ? 1.08 : 1)
+                            .frame(height: 90)
+                        Text(pages[i].title).font(SMKFont.title(26))
+                        Text(pages[i].text)
+                            .font(SMKFont.body(15)).foregroundStyle(SMKColor.inkMuted)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: 300)
+                    }
+                    .padding(20)
+                    .tag(i)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .always))
+            Button(page < pages.count - 1 ? "下一步" : "開始使用") {
+                if page < pages.count - 1 {
+                    withAnimation(.springIfEnabled) { page += 1 }
+                } else {
+                    onDone()
+                }
+            }
+            .buttonStyle(HardButtonStyle())
+            .padding(.horizontal, 16)
+            .padding(.bottom, 24)
+        }
+        .foregroundStyle(SMKColor.ink)
+        .background(SMKColor.paper.ignoresSafeArea())
+        .onAppear {
+            withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) { pulse = true }
+        }
+    }
+}
+
+// MARK: - 登入門:法律頁之後、問答之前;可先登入也能當訪客
+struct LoginGateView: View {
+    var onSkip: () -> Void
+    @EnvironmentObject private var auth: AuthManager
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Spacer()
+            Text("省錢屁孩日記").font(SMKFont.title(34))
+            Text("登入後，記帳、購物車、設定和推薦可以跟著帳號走（同步即將開放）；不登入也能全部用，資料只存在這支手機。")
+                .font(SMKFont.body(15)).foregroundStyle(SMKColor.inkMuted)
+                .multilineTextAlignment(.center)
+            Spacer()
+            Button {
+                Task { await auth.signInWithGoogle() }
+            } label: {
+                Label(auth.busy ? "登入中…" : "使用 Google 登入", systemImage: "person.crop.circle")
+            }
+            .buttonStyle(HardButtonStyle(isEnabled: !auth.busy))
+            .disabled(auth.busy)
+            SignInWithAppleButton(.signIn) { request in
+                request.requestedScopes = [.fullName, .email]
+            } onCompletion: { result in
+                auth.handleApple(result: result)
+            }
+            .signInWithAppleButtonStyle(.black)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            if let error = auth.lastError {
+                Text(error).font(SMKFont.caption()).foregroundStyle(SMKColor.coral)
+            }
+            Button("先不登入，直接開始") { onSkip() }
+                .font(SMKFont.body(15, weight: .semibold))
+                .frame(minHeight: 44)
+            Spacer().frame(height: 12)
+        }
+        .foregroundStyle(SMKColor.ink)
+        .padding(24)
+        .background(SMKColor.paper.ignoresSafeArea())
+    }
+}

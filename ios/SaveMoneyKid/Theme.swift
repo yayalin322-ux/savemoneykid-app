@@ -65,8 +65,7 @@ struct HardCard: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .background(fill)
-            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .background(fill, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .stroke(SMKColor.ink, lineWidth: 2)
@@ -91,6 +90,11 @@ extension Animation {
     static let smkSpring = Animation.spring(response: 0.35, dampingFraction: 0.82)
     /// 按壓回彈:按鈕按下時的快速彈性。
     static let smkPress = Animation.spring(response: 0.22, dampingFraction: 0.6)
+    /// 彈出層:轉盤、提示文字等從 0.5 倍淡入彈出。
+    static let smkPop = Animation.spring(response: 0.32, dampingFraction: 0.68)
+    /// 設定裡開了「減少動畫效果」時回 nil(停用)。
+    static var popIfEnabled: Animation? { UserPreferences.load().reduceAnimations == true ? nil : .smkPop }
+    static var springIfEnabled: Animation? { UserPreferences.load().reduceAnimations == true ? nil : .smkSpring }
 }
 
 struct HardButtonStyle: ButtonStyle {
@@ -136,11 +140,12 @@ struct SwipeToRemove<Content: View>: View {
                     Image(systemName: "trash.fill").foregroundStyle(.white)
                         .padding(.trailing, 24)
                 }
-                .opacity(offset < -8 ? 1 : 0)
+                .opacity(min(1, Double(-offset) / 36))
             content
                 .offset(x: min(0, offset))
+                .contentShape(Rectangle())
                 .gesture(
-                    DragGesture(minimumDistance: 20)
+                    DragGesture(minimumDistance: 8)
                         .onChanged { gesture in
                             guard abs(gesture.translation.width) > abs(gesture.translation.height) else { return }
                             offset = min(0, gesture.translation.width)

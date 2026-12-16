@@ -1,9 +1,11 @@
 import SwiftUI
+import AuthenticationServices
 
 // MARK: - 設定:問答答案隨時可改
 struct SettingsView: View {
     @Binding var prefs: UserPreferences
     @AppStorage("smk.onboardingDone") private var onboardingDone = true
+    @EnvironmentObject private var auth: AuthManager
 
     var body: some View {
         ZStack {
@@ -14,6 +16,7 @@ struct SettingsView: View {
                         .font(SMKFont.title(26))
                         .foregroundStyle(SMKColor.ink)
 
+                    accountCard
                     goalCard
                     categoryCard
                     budgetCard
@@ -26,6 +29,44 @@ struct SettingsView: View {
                 .padding(.bottom, 32)
             }
         }
+    }
+
+    private var accountCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("帳號").font(SMKFont.heading(17))
+            if let profile = auth.profile {
+                Label(profile.name.isEmpty ? profile.email : "\(profile.name)（\(profile.email)）",
+                      systemImage: "person.crop.circle.fill")
+                    .font(SMKFont.body(15, weight: .bold))
+                Text("記帳、購物車、設定和推薦的雲端同步即將開放；同步開始前會再跟你確認。")
+                    .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+                Button("登出") { auth.signOut() }
+                    .frame(minHeight: 44)
+                    .foregroundStyle(SMKColor.coral)
+            } else {
+                Button {
+                    Task { await auth.signInWithGoogle() }
+                } label: {
+                    Label(auth.busy ? "登入中…" : "使用 Google 登入", systemImage: "person.crop.circle")
+                }
+                .buttonStyle(HardButtonStyle(fill: SMKColor.card, isEnabled: !auth.busy))
+                .disabled(auth.busy)
+                SignInWithAppleButton(.signIn) { request in
+                    request.requestedScopes = [.fullName, .email]
+                } onCompletion: { result in
+                    auth.handleApple(result: result)
+                }
+                .signInWithAppleButtonStyle(.whiteOutline)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                Text("登入後，記帳、購物車和設定可以跟著帳號同步（即將開放）。")
+                    .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+                if let error = auth.lastError {
+                    Text(error).font(SMKFont.caption()).foregroundStyle(SMKColor.coral)
+                }
+            }
+        }
+        .padding(14).hardCard()
     }
 
     private var goalCard: some View {
@@ -113,6 +154,45 @@ struct SettingsView: View {
     private var extraPreferences: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("快速入口與排序").font(SMKFont.heading(17))
+            Text("通知").font(SMKFont.heading(17)).padding(.top, 6)
+            Toggle("降價自動通知", isOn: Binding(
+                get: { prefs.priceDropNotifications != false },
+                set: { prefs.priceDropNotifications = $0; prefs.save() }
+            ))
+            .font(SMKFont.body(15, weight: .bold))
+            .tint(SMKColor.coral)
+            Text("購物車和逛過的商品，降價就發本機通知；不用設定目標價。")
+                .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+            Toggle("每天提醒我記帳", isOn: Binding(
+                get: { prefs.ledgerReminder == true },
+                set: { on in
+                    prefs.ledgerReminder = on
+                    prefs.save()
+                    LedgerReminder.setEnabled(on, hour: LedgerReminder.usualHourFromDisk())
+                }
+            ))
+            .font(SMKFont.body(15, weight: .bold))
+            .tint(SMKColor.coral)
+            Text("時間照你平常用 App 的活躍時段自動推估。")
+                .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+            Text("動畫").font(SMKFont.heading(17)).padding(.top, 6)
+            Toggle("減少動畫效果", isOn: Binding(
+                get: { prefs.reduceAnimations == true },
+                set: { prefs.reduceAnimations = $0; prefs.save() }
+            ))
+            .font(SMKFont.body(15, weight: .bold))
+            .tint(SMKColor.coral)
+            Text("開啟後彈出層和過場直接切換，不播彈性動畫。")
+                .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+            NavigationLink {
+                FeedbackView()
+            } label: {
+                Label("問題回報", systemImage: "exclamationmark.bubble")
+                    .font(SMKFont.body(15, weight: .bold))
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 6)
             Picker("逛好康首選", selection: $prefs.featuredTopic) {
                 Text("未設定").tag(nil as DealTopic?)
                 ForEach(DealTopic.allCases) { Text($0.rawValue).tag(Optional($0)) }

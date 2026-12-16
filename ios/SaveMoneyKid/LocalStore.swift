@@ -209,3 +209,50 @@ enum NotificationTiming {
         return UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
     }
 }
+
+// MARK: - 商品瀏覽紀錄(本機):回顧的「最常逛的商品」用,只存次數不外流
+enum ProductViewLog {
+    private static let key = "smk.productViews.v1"
+
+    static func record(_ productID: String) {
+        var counts = UserDefaults.standard.dictionary(forKey: key) as? [String: Int] ?? [:]
+        counts[productID, default: 0] += 1
+        UserDefaults.standard.set(counts, forKey: key)
+    }
+
+    static func allIDs() -> Set<String> {
+        Set((UserDefaults.standard.dictionary(forKey: key) as? [String: Int] ?? [:]).keys)
+    }
+
+    /// (總點開次數, 逛過幾件不同商品)
+    static func stats() -> (opens: Int, distinct: Int) {
+        let counts = UserDefaults.standard.dictionary(forKey: key) as? [String: Int] ?? [:]
+        return (counts.values.reduce(0, +), counts.count)
+    }
+
+    /// 看過最多次的前幾名商品(還在商品庫裡的才列)。
+    static func top(_ limit: Int, in products: [Product]) -> [(product: Product, count: Int)] {
+        let counts = UserDefaults.standard.dictionary(forKey: key) as? [String: Int] ?? [:]
+        return counts.filter { $0.value > 0 }
+            .sorted { $0.value > $1.value }
+            .compactMap { id, count in products.first { $0.id == id }.map { (product: $0, count: count) } }
+            .prefix(limit).map { $0 }
+    }
+}
+
+// MARK: - 優惠檔期瀏覽紀錄(本機):回顧的「關注的優惠」用
+enum EventViewLog {
+    private static let key = "smk.eventViews.v1"
+
+    static func record(_ event: SiteEvent) {
+        var titles = UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:]
+        titles[event.id] = event.title
+        UserDefaults.standard.set(titles, forKey: key)
+    }
+
+    /// (看過幾個檔期, 最近看的一個標題)
+    static func stats() -> (count: Int, latestTitle: String?) {
+        let titles = UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:]
+        return (titles.count, titles.values.sorted().last)
+    }
+}

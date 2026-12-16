@@ -26,7 +26,7 @@ struct RootView: View {
                 .tabItem { Label("設定", systemImage: selection == .settings ? "gearshape.fill" : "gearshape") }.tag(Tab.settings)
         }
         .tint(SMKColor.coral)
-        .animation(.smkSpring, value: selection)
+        .animation(.springIfEnabled, value: selection)
         .modifier(LiquidGlassTabBehavior())
         .onChange(of: router.pendingDestination, initial: true) { _, destination in
             guard destination == .carrier else { return }

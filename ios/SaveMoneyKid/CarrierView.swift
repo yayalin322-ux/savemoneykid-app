@@ -23,10 +23,21 @@ struct CarrierView: View {
                 if editing || carrier == nil {
                     inputCard
                 } else if let carrier {
-                    VStack(spacing: 8) {
-                        CarrierBarcode(payload: carrier).frame(height: 96)
-                        Text(carrier).font(.system(.body, design: .monospaced).weight(.bold)).privacySensitive()
-                    }.padding(15).hardCard()
+                    VStack(spacing: 0) {
+                        if let photoData, let img = UIImage(data: photoData) {
+                            Image(uiImage: img).resizable().scaledToFill()
+                                .frame(maxWidth: .infinity).frame(height: 200)
+                                .clipped()
+                                .privacySensitive().accessibilityHidden(true)
+                        }
+                        VStack(spacing: 8) {
+                            CarrierBarcode(payload: carrier).frame(height: 96)
+                            Text(carrier).font(.system(.body, design: .monospaced).weight(.bold)).privacySensitive()
+                        }
+                        .padding(15).frame(maxWidth: .infinity).background(Color.white)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .hardCard()
                     Button("修改載具") { draft = carrier; editing = true }.frame(minHeight: 44)
                 }
                 widgetCard
@@ -84,7 +95,7 @@ struct CarrierView: View {
                     Label(hasPhoto ? "更換小工具照片" : "選擇小工具照片（可略過）", systemImage: "photo")
                         .frame(minHeight: 44)
                 }
-                Text("只將選到的照片縮小後存在本機。照片會用在「照片底圖」與「深色」外觀的裝飾位置。")
+                Text("只將選到的照片縮小後存在本機。照片會滿版顯示在小工具和上面這張卡。")
                     .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
                 if hasPhoto { Button("移除小工具照片", role: .destructive, action: removePhoto).frame(minHeight: 44) }
                 Text("桌面更新時間由 iOS 決定。若要立即遮住條碼，請先移除小工具。")
@@ -115,7 +126,7 @@ struct CarrierView: View {
                     .accessibilityAddTraits(widgetStyle == style ? .isSelected : [])
                 }
             }
-            Text("條碼一律白底黑條，外觀只換底色與裝飾。")
+            Text("照片滿版、不留邊緣；條碼一律白底黑條貼在下方。")
                 .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
         }
         .padding(14).hardCard()
@@ -149,7 +160,6 @@ struct CarrierView: View {
 
     private func widgetPreview(payload: String, small: Bool) -> some View {
         CarrierWidgetContentView(payload: payload, photo: photoData, style: widgetStyle, small: small)
-            .padding(11)
             .frame(maxWidth: small ? 155 : .infinity)
             .frame(height: 158)
             .background(CarrierWidgetColors.background(widgetStyle, dark: false))

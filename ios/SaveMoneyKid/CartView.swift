@@ -36,9 +36,9 @@ struct CartView: View {
                     .padding(14).hardCard()
                 }
                 VStack(alignment: .leading, spacing: 6) {
-                    Label("到價提醒", systemImage: "bell")
+                    Label("降價通知", systemImage: "bell")
                         .font(SMKFont.heading(16))
-                    Text("點商品列的「到價提醒」設定目標價。價格降到目標或更低時，發手機本機通知。")
+                    Text("購物車和逛過的商品，價格比上次看到的低就自動發本機通知，不用設定。可在「設定」關閉。")
                         .font(SMKFont.body(13)).foregroundStyle(SMKColor.inkMuted)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -81,7 +81,6 @@ struct CartView: View {
                     }
                 }
             }
-            PriceAlertLink(product: row.product)
         }
         .padding(14).hardCard()
     }

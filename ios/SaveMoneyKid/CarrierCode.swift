@@ -164,105 +164,43 @@ struct CarrierWidgetContentView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     private var isDark: Bool { colorScheme == .dark }
-    private var codeColor: Color {
-        switch style {
-        case .dark: return CarrierWidgetColors.yellow
-        case .brand: return CarrierWidgetColors.ink
-        case .photo: return isDark ? CarrierWidgetColors.cream : CarrierWidgetColors.ink
-        }
-    }
 
+    // 滿版照片(或底色) + 貼底白底黑條條碼,不留邊緣、不加裝飾。
     var body: some View {
-        switch style {
-        case .photo: photoStyle
-        case .brand: brandStyle
-        case .dark: darkStyle
-        }
-    }
-
-    private var photoStyle: some View {
-        VStack(spacing: 6) {
-            photoBox(height: small ? 46 : 70)
-            barcodeCard
-            codeText
-        }
-    }
-
-    private var brandStyle: some View {
-        VStack(spacing: 5) {
-            HStack {
-                if let photo, let img = UIImage(data: photo) {
-                    Image(uiImage: img).resizable().scaledToFill()
-                        .frame(width: 30, height: 30).clipShape(Circle())
-                        .overlay(Circle().stroke(CarrierWidgetColors.ink, lineWidth: 1.5))
-                        .privacySensitive().accessibilityHidden(true)
-                } else {
-                    Circle().fill(Color(red: 0.98, green: 0.89, blue: 0.86))
-                        .overlay(Circle().stroke(CarrierWidgetColors.ink, lineWidth: 1.5))
-                        .frame(width: 26, height: 26)
-                }
-                Spacer(minLength: 0)
+        VStack(spacing: 0) {
+            background
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
+            VStack(spacing: 2) {
+                CarrierBarcode(payload: payload)
+                    .frame(height: small ? 32 : 44)
+                Text(payload)
+                    .font(.system(size: small ? 9 : 11, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(CarrierWidgetColors.ink)
             }
-            barcodeCard.borderCard()
-            codeText
-        }
-    }
-
-    private var darkStyle: some View {
-        VStack(spacing: 5) {
-            if let photo, let img = UIImage(data: photo) {
-                Image(uiImage: img).resizable().scaledToFill()
-                    .frame(maxWidth: .infinity)
-                    .frame(height: small ? 28 : 42)
-                    .clipped()
-                    .clipShape(RoundedRectangle(cornerRadius: 7))
-                    .privacySensitive().accessibilityHidden(true)
-            } else {
-                RoundedRectangle(cornerRadius: 7)
-                    .fill(LinearGradient(colors: [CarrierWidgetColors.yellow, CarrierWidgetColors.peach],
-                                         startPoint: .leading, endPoint: .trailing))
-                    .frame(height: small ? 28 : 42)
-            }
-            barcodeCard
-            codeText
-        }
-    }
-
-    private var barcodeCard: some View {
-        CarrierBarcode(payload: payload)
-            .frame(height: small ? 42 : 48)
             .padding(.horizontal, 8).padding(.vertical, 5)
-            .background(Color.white, in: RoundedRectangle(cornerRadius: 8))
+            .frame(maxWidth: .infinity)
+            .background(Color.white)
             .privacySensitive()
-    }
-
-    private var codeText: some View {
-        Text(payload)
-            .font(.system(size: 10, weight: .semibold, design: .monospaced))
-            .foregroundStyle(codeColor)
-            .privacySensitive()
-    }
-
-    private func photoBox(height: CGFloat) -> some View {
-        // 先固定高度再量幾何，照片才會按比例填滿裁切、不變形。
-        GeometryReader { geo in
-            Group {
-                if let photo, let img = UIImage(data: photo) {
-                    Image(uiImage: img).resizable().scaledToFill()
-                        .frame(width: geo.size.width, height: geo.size.height)
-                        .clipped()
-                }
-            }
-            .privacySensitive().accessibilityHidden(true)
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: height)
-        .background(
-            LinearGradient(colors: [CarrierWidgetColors.cream, CarrierWidgetColors.peach],
-                           startPoint: .topLeading, endPoint: .bottomTrailing),
-            in: RoundedRectangle(cornerRadius: 9)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 9))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder private var background: some View {
+        if let photo, let img = UIImage(data: photo) {
+            Image(uiImage: img).resizable().scaledToFill()
+                .privacySensitive().accessibilityHidden(true)
+        } else {
+            switch style {
+            case .photo:
+                LinearGradient(colors: [CarrierWidgetColors.cream, CarrierWidgetColors.peach],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+            case .brand:
+                CarrierWidgetColors.yellow
+            case .dark:
+                Color(red: 0.27, green: 0.23, blue: 0.20)
+            }
+        }
     }
 }
 

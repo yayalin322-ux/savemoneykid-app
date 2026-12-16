@@ -15,8 +15,7 @@ struct ProductDetailView: View {
         guard !flying else { return }
         flying = true
         flyEnd = false
-        withAnimation(.easeIn(duration: 0.55)) { flyEnd = true }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { flying = false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { flying = false }
     }
 
     var body: some View {
@@ -80,7 +79,6 @@ struct ProductDetailView: View {
                     }
                     .buttonStyle(HardButtonStyle(isEnabled: false)).disabled(true)
                 }
-                PriceAlertLink(product: product)
                 VStack(alignment: .leading, spacing: 10) {
                     Text("近 30 天價格走勢").font(SMKFont.heading(17))
                     PriceChart(values: product.priceHistory)
@@ -100,6 +98,7 @@ struct ProductDetailView: View {
         .background(SMKColor.paper.ignoresSafeArea())
         .navigationTitle("商品詳情").navigationBarTitleDisplayMode(.inline)
         .catalogShortcuts()
+        .onAppear { ProductViewLog.record(product.id) }
         .overlay {
             if flying {
                 GeometryReader { geo in
@@ -118,6 +117,9 @@ struct ProductDetailView: View {
                     .opacity(flyEnd ? 0.15 : 1)
                     .position(x: flyEnd ? geo.size.width - 52 : geo.size.width / 2,
                               y: flyEnd ? 20 : geo.size.height * 0.45)
+                    .onAppear {
+                        withAnimation(.easeIn(duration: 0.55)) { flyEnd = true }
+                    }
                 }
                 .allowsHitTesting(false)
             }

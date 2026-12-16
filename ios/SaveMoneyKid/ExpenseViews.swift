@@ -524,6 +524,15 @@ enum LedgerReminder {
         NotificationTiming.activeHour(expenses: expenses)
     }
 
+    /// 從本機帳本檔直接算(設定頁用,不用注入 store)。
+    static func usualHourFromDisk() -> Int {
+        guard let data = UserDefaults.standard.data(forKey: "smk.localData.v1"),
+              let local = try? JSONDecoder().decode(LocalData.self, from: data) else {
+            return NotificationTiming.activeHour(expenses: [])
+        }
+        return NotificationTiming.activeHour(expenses: local.expenses)
+    }
+
     static func setEnabled(_ on: Bool, hour: Int) {
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: [notificationID])
@@ -546,6 +555,8 @@ enum LedgerReminder {
 // MARK: - 數字扇形轉盤:千/百/十/個四個位數,按住滑到 0-9 放開;超過 9999 直接用文字欄打
 struct AmountDialRow: View {
     @Binding var amount: String
+    /// 轉盤彈出時通知上層(用來把其他區塊變淡)。
+    @Binding var fanActive: Bool
     @State private var activeDial: Int?    // 0=千 1=百 2=十 3=個
     @State private var activeDigit: Int?
 
@@ -555,12 +566,22 @@ struct AmountDialRow: View {
     private let centerRadius: CGFloat = 26
     private var value: Int { Int(amount) ?? 0 }
 
+    init(amount: Binding<String>, fanActive: Binding<Bool> = .constant(false)) {
+        _amount = amount
+        _fanActive = fanActive
+    }
+
     private func digit(at index: Int) -> Int { (value / places[index]) % 10 }
 
     private func setDigit(_ digit: Int, at index: Int) {
         let current = digit(at: index)
         let next = max(0, min(value + (digit - current) * places[index], 999_999_999))
         amount = next == 0 ? "" : String(next)
+    }
+
+    /// 轉盤圓心:對齊按下的位數,但水平收在列寬內,不超出畫面。
+    private func fanCenter(dial: Int, cell: CGFloat, width: CGFloat) -> CGPoint {
+        CGPoint(x: min(max(cell * (CGFloat(dial) + 0.5), fanRadius - 8), width - fanRadius + 8), y: 22)
     }
 
     var body: some View {
@@ -580,8 +601,11 @@ struct AmountDialRow: View {
                         }
                     }
                 }
+                .opacity(activeDial == nil ? 1 : 0.35)
                 if let activeDial {
-                    digitFan(center: CGPoint(x: cell * (CGFloat(activeDial) + 0.5), y: 22), dial: activeDial)
+                    digitFan(center: fanCenter(dial: activeDial, cell: cell, width: geo.size.width), dial: activeDial)
+                        .transition(.scale(scale: 0.5).combined(with: .opacity))
+                        .zIndex(1)
                 }
             }
             .contentShape(Rectangle())
@@ -589,10 +613,12 @@ struct AmountDialRow: View {
                 DragGesture(minimumDistance: 0)
                     .onChanged { gesture in
                         if activeDial == nil {
-                            activeDial = min(max(Int(gesture.startLocation.x / cell), 0), 3)
+                            withAnimation(.popIfEnabled) {
+                                activeDial = min(max(Int(gesture.startLocation.x / cell), 0), 3)
+                            }
                         }
                         guard let dial = activeDial else { return }
-                        let center = CGPoint(x: cell * (CGFloat(dial) + 0.5), y: 22)
+                        let center = fanCenter(dial: dial, cell: cell, width: geo.size.width)
                         let dx = gesture.location.x - center.x
                         let dy = gesture.location.y - center.y
                         let radius = (dx * dx + dy * dy).squareRoot()
@@ -614,17 +640,17 @@ struct AmountDialRow: View {
                             setDigit(digit, at: dial)
                             UINotificationFeedbackGenerator().notificationOccurred(.success)
                         }
-                        activeDial = nil
+                        withAnimation(.popIfEnabled) { activeDial = nil }
                         activeDigit = nil
                     }
             )
+            .onChange(of: activeDial) { _, dial in fanActive = dial != nil }
         }
         .frame(height: 64)
-        .zIndex(activeDial == nil ? 0 : 1)
-        .accessibilityElement(children: .contain)
+        .zIndex(activeDial == nil ? 0 : 2)
     }
 
-    /// 0-9 十個扇區,0 在正上方、順時針排;中間顯示位數名。
+    /// 0-9 十個扇區,0 在正上方、順時針排;數字保持正向,底下墊小圓底避開分隔線;中間顯示位數名。
     private func digitFan(center: CGPoint, dial: Int) -> some View {
         ZStack {
             ForEach(0..<10, id: \.self) { digit in
@@ -644,8 +670,11 @@ struct AmountDialRow: View {
                 .stroke(SMKColor.ink, lineWidth: 1.5)
                 let mid = (Double(digit) * 36 - 90 + 18) * .pi / 180
                 Text("\(digit)")
-                    .font(SMKFont.body(15, weight: .bold))
+                    .font(SMKFont.body(14, weight: .bold))
                     .foregroundStyle(activeDigit == digit ? .white : SMKColor.ink)
+                    .frame(width: 28, height: 28)
+                    .background(activeDigit == digit ? SMKColor.coral : SMKColor.card, in: Circle())
+                    .overlay(Circle().stroke(SMKColor.ink, lineWidth: 1.5))
                     .position(x: center.x + cos(mid) * 66, y: center.y + sin(mid) * 66)
             }
             Circle()
@@ -662,21 +691,33 @@ struct AmountDialRow: View {
     }
 }
 
-// MARK: - 手勢記帳：輸入金額後，滑過分類放開（或點一下）就存入
+// MARK: - 手勢記帳:輸入金額後,滑到分類原地出現圓形細分選單;轉到扇區放開存細分、放中間不選、滑出圓外取消
 struct SwipeExpenseCard: View {
     @EnvironmentObject private var store: LocalStore
     @State private var amount = ""
-    @State private var highlighted: Int?
+    @State private var dialActive = false
+    @State private var activeCategory: ExpenseCategory?
+    @State private var activeSub: String?
+    @State private var fingerOutside = false
     @State private var savedLabel: String?
     @State private var hint: String?
     @FocusState private var amountFocused: Bool
 
     private let columns = 6
+    private let cellHeight: CGFloat = 52
+    private let spacing: CGFloat = 4
+    private let fanRadius: CGFloat = 100
+    private let centerRadius: CGFloat = 30
     private var rows: Int { (orderedCategories.count + columns - 1) / columns }
     private var value: Int? { Expense.validAmount(amount) }
     private var orderedCategories: [ExpenseCategory] {
         guard let frequent = UserPreferences.load().quickExpenseCategory else { return ExpenseCategory.allCases }
         return [frequent] + ExpenseCategory.allCases.filter { $0 != frequent }
+    }
+    private var gridHeight: CGFloat { CGFloat(rows) * (cellHeight + spacing) - spacing }
+    /// 扇區內容:細分 + 最後一格「不分細」。
+    private func wedgeItems(_ category: ExpenseCategory) -> [String] {
+        (ExpenseCategory.subcategories[category] ?? []) + ["不分細"]
     }
 
     var body: some View {
@@ -694,19 +735,24 @@ struct SwipeExpenseCard: View {
             .padding(.horizontal, 12).frame(minHeight: 48)
             .background(SMKColor.card, in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(SMKColor.ink, lineWidth: 1.5))
-            AmountDialRow(amount: $amount)
-                .onChange(of: amount) { _, _ in savedLabel = nil; hint = nil }
-            gestureGrid
-            Text("金額按住位數滑到數字放開；超過 9999 直接打字。然後滑到分類放開（或點一下）就存入。")
+            .opacity(activeCategory == nil ? 1 : 0.4)
+            AmountDialRow(amount: $amount, fanActive: $dialActive)
+            gestureArea
+                .opacity(dialActive ? 0.35 : 1)
+            Text("金額按住位數滑到數字放開，超過 9999 直接打字。滑到分類不放會出現細分轉盤：轉到細分放開就存細分、放中間不選細分、滑出圓外放開取消；點一下直接存。")
                 .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
             if let hint {
                 Text(hint).font(SMKFont.caption()).foregroundStyle(SMKColor.coral)
+                    .transition(.scale(scale: 0.8).combined(with: .opacity))
             }
             if let savedLabel {
                 Label(savedLabel, systemImage: "checkmark.circle.fill")
                     .font(SMKFont.body(14, weight: .semibold)).foregroundStyle(SMKColor.coral)
+                    .transition(.scale(scale: 0.8).combined(with: .opacity))
             }
         }
+        .animation(.popIfEnabled, value: savedLabel)
+        .animation(.popIfEnabled, value: hint)
         .padding(14).hardCard()
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
@@ -716,66 +762,164 @@ struct SwipeExpenseCard: View {
         }
     }
 
-    private var gestureGrid: some View {
-        let cellHeight: CGFloat = 52
-        return GeometryReader { geo in
+    /// 分類格 + 圓形細分選單(選單蓋在格子上層,其他格變淡)。
+    private var gestureArea: some View {
+        GeometryReader { geo in
             let cellWidth = geo.size.width / CGFloat(columns)
-            VStack(spacing: 4) {
-                ForEach(0..<rows, id: \.self) { row in
-                    HStack(spacing: 4) {
-                        ForEach(0..<columns, id: \.self) { col in
-                            let index = row * columns + col
-                            if index < orderedCategories.count {
-                                let cat = orderedCategories[index]
-                                VStack(spacing: 2) {
-                                    Image(systemName: cat.icon).font(.system(size: 15))
-                                    Text(cat.rawValue).font(SMKFont.caption(11)).lineLimit(1)
+            ZStack {
+                VStack(spacing: spacing) {
+                    ForEach(0..<rows, id: \.self) { row in
+                        HStack(spacing: spacing) {
+                            ForEach(0..<columns, id: \.self) { col in
+                                let index = row * columns + col
+                                if index < orderedCategories.count {
+                                    let cat = orderedCategories[index]
+                                    VStack(spacing: 2) {
+                                        Image(systemName: cat.icon).font(.system(size: 15))
+                                        Text(cat.rawValue).font(SMKFont.caption(11)).lineLimit(1)
+                                    }
+                                    .frame(width: cellWidth - spacing, height: cellHeight)
+                                    .background(activeCategory == cat ? SMKColor.yellow : SMKColor.card,
+                                                in: RoundedRectangle(cornerRadius: 9))
+                                    .overlay(RoundedRectangle(cornerRadius: 9).stroke(SMKColor.ink, lineWidth: 1))
+                                    .opacity(activeCategory == nil || activeCategory == cat ? 1 : 0.35)
+                                    .accessibilityLabel(cat.rawValue)
                                 }
-                                .frame(width: cellWidth - 4, height: cellHeight)
-                                .background(highlighted == index ? SMKColor.yellow : SMKColor.card,
-                                            in: RoundedRectangle(cornerRadius: 9))
-                                .overlay(RoundedRectangle(cornerRadius: 9).stroke(SMKColor.ink, lineWidth: 1))
-                                .accessibilityLabel(cat.rawValue)
                             }
                         }
                     }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if let activeCategory, let value,
+                   let center = fanCenter(of: activeCategory, cellWidth: cellWidth, gridWidth: geo.size.width) {
+                    categoryFan(center: center, category: activeCategory, amount: value)
+                        .transition(.scale(scale: 0.5).combined(with: .opacity))
+                        .zIndex(1)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { gesture in
-                        let col = Int(gesture.location.x / cellWidth)
-                        let row = Int(gesture.location.y / (cellHeight + 4))
-                        let index = row * columns + col
-                        let next = (0..<orderedCategories.count).contains(index) ? index : nil
-                        if next != highlighted {
-                            highlighted = next
-                            if next != nil { UISelectionFeedbackGenerator().selectionChanged() }
-                        }
-                    }
-                    .onEnded { _ in
-                        if let highlighted { save(orderedCategories[highlighted]) }
-                        highlighted = nil
-                    }
-            )
+            .gesture(dragGesture(cellWidth: cellWidth, gridWidth: geo.size.width))
         }
-        .frame(height: CGFloat(rows) * (cellHeight + 4) - 4)
+        .frame(height: gridHeight)
     }
 
-    private func save(_ category: ExpenseCategory) {
+    /// 圓心對齊按下的分類格,水平收在格區內,轉盤不超出畫面。
+    private func fanCenter(of category: ExpenseCategory, cellWidth: CGFloat, gridWidth: CGFloat) -> CGPoint? {
+        guard let index = orderedCategories.firstIndex(of: category) else { return nil }
+        let col = CGFloat(index % columns)
+        let row = CGFloat(index / columns)
+        let x = min(max((col + 0.5) * cellWidth, fanRadius - 6), gridWidth - fanRadius + 6)
+        let y = row * (cellHeight + spacing) + cellHeight / 2
+        return CGPoint(x: x, y: y)
+    }
+
+    private func dragGesture(cellWidth: CGFloat, gridWidth: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { gesture in
+                if activeCategory == nil {
+                    let col = Int(gesture.startLocation.x / cellWidth)
+                    let row = Int(gesture.startLocation.y / (cellHeight + spacing))
+                    let index = row * columns + col
+                    guard (0..<orderedCategories.count).contains(index) else { return }
+                    withAnimation(.popIfEnabled) { activeCategory = orderedCategories[index] }
+                    UISelectionFeedbackGenerator().selectionChanged()
+                }
+                guard let category = activeCategory,
+                      let center = fanCenter(of: category, cellWidth: cellWidth, gridWidth: gridWidth) else { return }
+                let dx = gesture.location.x - center.x
+                let dy = gesture.location.y - center.y
+                let radius = (dx * dx + dy * dy).squareRoot()
+                let items = wedgeItems(category)
+                let next: String?
+                let outside: Bool
+                if radius < centerRadius {
+                    next = nil; outside = false      // 中間:放開直接存,不選細分
+                } else if radius > fanRadius + 32 {
+                    next = nil; outside = true       // 滑出圓外:放開取消
+                } else {
+                    var angle = atan2(dy, dx) * 180 / .pi + 90
+                    if angle < 0 { angle += 360 }
+                    let step = 360.0 / Double(items.count)
+                    next = items[Int(angle / step) % items.count]
+                    outside = false
+                }
+                if next != activeSub {
+                    activeSub = next
+                    if next != nil { UISelectionFeedbackGenerator().selectionChanged() }
+                }
+                fingerOutside = outside
+            }
+            .onEnded { _ in
+                if let category = activeCategory, !fingerOutside {
+                    save(category, sub: activeSub == "不分細" ? nil : activeSub)
+                }
+                withAnimation(.popIfEnabled) { activeCategory = nil }
+                activeSub = nil
+                fingerOutside = false
+            }
+    }
+
+    /// 圓形細分選單:細分扇區 + 不分細,中間是類別和金額。
+    private func categoryFan(center: CGPoint, category: ExpenseCategory, amount: Int) -> some View {
+        let items = wedgeItems(category)
+        let step = 360.0 / Double(items.count)
+        return ZStack {
+            ForEach(Array(items.enumerated()), id: \.offset) { i, item in
+                let start = Angle.degrees(Double(i) * step - 90)
+                let end = Angle.degrees(Double(i + 1) * step - 90)
+                Path { path in
+                    path.move(to: center)
+                    path.addArc(center: center, radius: fanRadius, startAngle: start, endAngle: end, clockwise: false)
+                    path.closeSubpath()
+                }
+                .fill(activeSub == item ? SMKColor.coral : SMKColor.card)
+                Path { path in
+                    path.move(to: center)
+                    path.addArc(center: center, radius: fanRadius, startAngle: start, endAngle: end, clockwise: false)
+                    path.closeSubpath()
+                }
+                .stroke(SMKColor.ink, lineWidth: 1.5)
+                let mid = (Double(i) * step - 90 + step / 2) * .pi / 180
+                Text(item)
+                    .font(SMKFont.body(13, weight: .bold))
+                    .lineLimit(1)
+                    .foregroundStyle(activeSub == item ? .white : SMKColor.ink)
+                    .padding(.horizontal, 7).padding(.vertical, 4)
+                    .background(activeSub == item ? Color.clear : SMKColor.card.opacity(0.85),
+                                in: Capsule())
+                    .position(x: center.x + cos(mid) * 68, y: center.y + sin(mid) * 68)
+            }
+            Circle()
+                .fill(SMKColor.yellow)
+                .frame(width: centerRadius * 2, height: centerRadius * 2)
+                .overlay(Circle().stroke(SMKColor.ink, lineWidth: 1.5))
+                .position(center)
+            VStack(spacing: 0) {
+                Text(category.rawValue).font(SMKFont.body(13, weight: .bold)).lineLimit(1)
+                Text("NT$\(amount.formatted())").font(SMKFont.caption(11))
+            }
+            .frame(width: centerRadius * 2 - 6)
+            .position(center)
+        }
+        .shadow(color: SMKColor.shadow, radius: 0, x: 3, y: 4)
+        .allowsHitTesting(false)
+    }
+
+    private func save(_ category: ExpenseCategory, sub: String?) {
         guard let value else {
             hint = "先輸入金額。"
             return
         }
-        if store.save(Expense(amount: value, category: category, note: "")) {
-            savedLabel = "已存 NT$\(value.formatted()) · \(category.rawValue)"
+        var entry = Expense(amount: value, category: category, note: "")
+        entry.subcategory = sub
+        if store.save(entry) {
+            savedLabel = "已存 NT$\(value.formatted()) · \(category.rawValue)" + (sub.map { " · \($0)" } ?? "")
             hint = nil
             amount = ""
             amountFocused = false
             UINotificationFeedbackGenerator().notificationOccurred(.success)
-            AudioServicesPlaySystemSound(SystemSoundID(1013)) // 系統叮聲
+            AudioServicesPlaySystemSound(SystemSoundID(1057)) // 柔和提示音
         } else {
             hint = "沒有存成功，請再試一次。"
         }

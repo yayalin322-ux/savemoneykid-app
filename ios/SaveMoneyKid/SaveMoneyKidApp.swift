@@ -1,4 +1,6 @@
 import SwiftUI
+import UserNotifications
+import GoogleSignIn
 
 @main
 @MainActor
@@ -10,16 +12,28 @@ struct SaveMoneyKidApp: App {
     @StateObject private var priceAlerts = PriceAlertStore.shared
     @StateObject private var events = EventStore()
     @StateObject private var router = DeepLinkRouter.shared
+    @StateObject private var auth = AuthManager.shared
     @State private var showCarrierDuringOnboarding = false
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("smk.dropNotifAsked") private var dropNotifAsked = false
+    @AppStorage("smk.tourDone") private var tourDone = false
+    @AppStorage("smk.loginGateDone") private var loginGateDone = false
 
     var body: some Scene {
         WindowGroup {
             Group {
                 if !legalAccepted {
                     LegalGateView { legalAccepted = true }
+                } else if !loginGateDone && auth.profile == nil {
+                    LoginGateView { loginGateDone = true }
                 } else if onboardingDone {
                     RootView()
+                        .fullScreenCover(isPresented: Binding(
+                            get: { !tourDone },
+                            set: { if !$0 { tourDone = true } }
+                        )) {
+                            TourView { tourDone = true }
+                        }
                 } else {
                     NavigationStack {
                         OnboardingView { onboardingDone = true }
@@ -51,19 +65,27 @@ struct SaveMoneyKidApp: App {
             .environmentObject(catalog)
             .environmentObject(priceAlerts)
             .environmentObject(events)
+            .environmentObject(auth)
             .task {
                 await catalog.loadIfNeeded()
                 await events.loadIfNeeded()
+                await auth.restore()
             }
             .onChange(of: scenePhase) { _, phase in
                 guard phase == .active else { return }
                 ActivityLog.recordOpen()
+                // 降價自動通知預設開,第一次回到前景時請求一次權限
+                if !dropNotifAsked, UserPreferences.load().priceDropNotifications != false {
+                    dropNotifAsked = true
+                    UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+                }
                 // 提醒時間跟著她的活躍時段走
                 if UserPreferences.load().ledgerReminder == true {
                     LedgerReminder.setEnabled(true, hour: NotificationTiming.activeHour(expenses: store.data.expenses))
                 }
             }
             .onOpenURL { url in
+                if GIDSignIn.sharedInstance.handle(url) { return }
                 router.handle(url)
             }
         }

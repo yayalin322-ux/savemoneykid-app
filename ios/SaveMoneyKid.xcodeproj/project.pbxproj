@@ -24,11 +24,14 @@
 		0206EE53FD0CFB52B0FB5A11 /* CatalogNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7D7AC5609857E862FA415E3 /* CatalogNavigation.swift */; };
 		CA387B8B9C487338EA3C751D /* DealTopics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 197971B99DC1D337096E5E7F /* DealTopics.swift */; };
 		D9BEFB7E848C527DB8315A0D /* CarrierCode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58B26C985F0289167708BB14 /* CarrierCode.swift */; };
-		285ABCF9AF06F9B0FF8E4C4E /* PriceAlertPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D3817B3E7EE314A7C7F0568 /* PriceAlertPreview.swift */; };
 		D71E9AB834D0B399AB6742DE /* WeeklyReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28B8B5194484462A7231E39C /* WeeklyReviewView.swift */; };
+		F1FDD89B49791200BD287CC1 /* FeedbackView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B71B9E117C5403193B65438C /* FeedbackView.swift */; };
+		7F32D80D14649B0981349725 /* AuthManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F00D2303990D638117850ED /* AuthManager.swift */; };
+		86EE2E1B1F1E7F236EACD87A /* SyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 121FB611DFDBE4DF9DD7EDBD /* SyncService.swift */; };
 		60EBF57817D6B2908C7AB28A /* SaveMoneyKidWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D8AA4C17A70FCB834323E7B /* SaveMoneyKidWidget.swift */; };
 		C1CBC30DC779251F679FCAD4 /* ../SaveMoneyKid/CarrierCode.swift in Sources */ = {isa = PBXBuildFile; fileRef = D348B9D575371AC872110C0C /* ../SaveMoneyKid/CarrierCode.swift */; };
 		93AE8AB03F1F4525CCD44791 /* SaveMoneyKidWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = C1786EF94D3C5327AE89784E /* SaveMoneyKidWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		DC92D809FC25321B88EC5E3D /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = 310D1EC4CE7A3000E671D351 /* GoogleSignIn */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -73,8 +76,10 @@
 		B7D7AC5609857E862FA415E3 /* CatalogNavigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogNavigation.swift; sourceTree = "<group>"; };
 		197971B99DC1D337096E5E7F /* DealTopics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DealTopics.swift; sourceTree = "<group>"; };
 		58B26C985F0289167708BB14 /* CarrierCode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarrierCode.swift; sourceTree = "<group>"; };
-		3D3817B3E7EE314A7C7F0568 /* PriceAlertPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PriceAlertPreview.swift; sourceTree = "<group>"; };
 		28B8B5194484462A7231E39C /* WeeklyReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeeklyReviewView.swift; sourceTree = "<group>"; };
+		B71B9E117C5403193B65438C /* FeedbackView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedbackView.swift; sourceTree = "<group>"; };
+		0F00D2303990D638117850ED /* AuthManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthManager.swift; sourceTree = "<group>"; };
+		121FB611DFDBE4DF9DD7EDBD /* SyncService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncService.swift; sourceTree = "<group>"; };
 		5D8AA4C17A70FCB834323E7B /* SaveMoneyKidWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaveMoneyKidWidget.swift; sourceTree = "<group>"; };
 		D348B9D575371AC872110C0C /* ../SaveMoneyKid/CarrierCode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../SaveMoneyKid/CarrierCode.swift; sourceTree = "<group>"; };
 		6FB7379FCFB460EA3C9528A7 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -88,6 +93,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DC92D809FC25321B88EC5E3D /* GoogleSignIn in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -130,8 +136,10 @@
 				B7D7AC5609857E862FA415E3 /* CatalogNavigation.swift */,
 				197971B99DC1D337096E5E7F /* DealTopics.swift */,
 				58B26C985F0289167708BB14 /* CarrierCode.swift */,
-				3D3817B3E7EE314A7C7F0568 /* PriceAlertPreview.swift */,
 				28B8B5194484462A7231E39C /* WeeklyReviewView.swift */,
+				B71B9E117C5403193B65438C /* FeedbackView.swift */,
+				0F00D2303990D638117850ED /* AuthManager.swift */,
+				121FB611DFDBE4DF9DD7EDBD /* SyncService.swift */,
 				6FB7379FCFB460EA3C9528A7 /* Info.plist */,
 			);
 			path = SaveMoneyKid;
@@ -174,6 +182,9 @@
 				90CCF9B0669B5903D77D5A84 /* PBXTargetDependency */,
 			);
 			name = SaveMoneyKid;
+			packageProductDependencies = (
+				310D1EC4CE7A3000E671D351 /* GoogleSignIn */,
+			);
 			productReference = 1778212E1BFE112AAEEDE042 /* SaveMoneyKid.app */;
 			productType = "com.apple.product-type.application";
 		};
@@ -220,6 +231,9 @@
 				Base,
 			);
 			mainGroup = 01A9A8AA014273F7F411DB2C;
+			packageReferences = (
+				B88BDB4852C174EFB7F31906 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */,
+			);
 			productRefGroup = E6144C03899050B6B2305D66 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -229,6 +243,44 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		B88BDB4852C174EFB7F31906 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/google/GoogleSignIn-iOS";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 7.0.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		310D1EC4CE7A3000E671D351 /* GoogleSignIn */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = B88BDB4852C174EFB7F31906 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */;
+			productName = GoogleSignIn;
+		};
+/* End XCSwiftPackageProductDependency section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		B88BDB4852C174EFB7F31906 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/google/GoogleSignIn-iOS";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 7.0.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		310D1EC4CE7A3000E671D351 /* GoogleSignIn */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = B88BDB4852C174EFB7F31906 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */;
+			productName = GoogleSignIn;
+		};
+/* End XCSwiftPackageProductDependency section */
 
 /* Begin PBXResourcesBuildPhase section */
 		A3850EF31DCFCE48A46397FD /* Resources */ = {
@@ -269,8 +321,10 @@
 				0206EE53FD0CFB52B0FB5A11 /* CatalogNavigation.swift in Sources */,
 				CA387B8B9C487338EA3C751D /* DealTopics.swift in Sources */,
 				D9BEFB7E848C527DB8315A0D /* CarrierCode.swift in Sources */,
-				285ABCF9AF06F9B0FF8E4C4E /* PriceAlertPreview.swift in Sources */,
 				D71E9AB834D0B399AB6742DE /* WeeklyReviewView.swift in Sources */,
+				F1FDD89B49791200BD287CC1 /* FeedbackView.swift in Sources */,
+				7F32D80D14649B0981349725 /* AuthManager.swift in Sources */,
+				86EE2E1B1F1E7F236EACD87A /* SyncService.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -323,13 +377,13 @@
 				CODE_SIGN_ENTITLEMENTS = SaveMoneyKid/SaveMoneyKid.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 27;
+				CURRENT_PROJECT_VERSION = 35;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				INFOPLIST_FILE = SaveMoneyKid/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 0.5.18;
+				MARKETING_VERSION = 0.6.1;
 				PRODUCT_BUNDLE_IDENTIFIER = tw.savemoneykid.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -349,13 +403,13 @@
 				CODE_SIGN_ENTITLEMENTS = SaveMoneyKidWidget/SaveMoneyKidWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 27;
+				CURRENT_PROJECT_VERSION = 35;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				INFOPLIST_FILE = SaveMoneyKidWidget/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 0.5.18;
+				MARKETING_VERSION = 0.6.1;
 				PRODUCT_BUNDLE_IDENTIFIER = tw.savemoneykid.app.widget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -394,12 +448,12 @@
 				CODE_SIGN_ENTITLEMENTS = SaveMoneyKid/SaveMoneyKid.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 27;
+				CURRENT_PROJECT_VERSION = 35;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				INFOPLIST_FILE = SaveMoneyKid/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 0.5.18;
+				MARKETING_VERSION = 0.6.1;
 				PRODUCT_BUNDLE_IDENTIFIER = tw.savemoneykid.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -419,12 +473,12 @@
 				CODE_SIGN_ENTITLEMENTS = SaveMoneyKidWidget/SaveMoneyKidWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 27;
+				CURRENT_PROJECT_VERSION = 35;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				INFOPLIST_FILE = SaveMoneyKidWidget/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 0.5.18;
+				MARKETING_VERSION = 0.6.1;
 				PRODUCT_BUNDLE_IDENTIFIER = tw.savemoneykid.app.widget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
