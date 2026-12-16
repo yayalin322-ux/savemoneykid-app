@@ -12,6 +12,7 @@ struct CarrierView: View {
     @State private var confirmDisplay = false
     @State private var problem: String?
     @State private var photoChoice: PhotosPickerItem?
+    @State private var cropItem: CarrierCropItem?
     @State private var hasPhoto = false
     @State private var widgetStyle: CarrierWidgetStyle = .photo
     @State private var photoData: Data?
@@ -56,9 +57,19 @@ struct CarrierView: View {
             hasPhoto = photoData != nil
             widgetStyle = CarrierCode.widgetStyle()
         }
-        .onChange(of: photoChoice?.itemIdentifier) { _, _ in
-            guard let photoChoice else { return }
-            Task { await savePhoto(photoChoice) }
+        // 注意:不能監 itemIdentifier——某些來源的照片它是 nil,選了永遠不觸發(之前「選了沒更新」的主因)。
+        .onChange(of: photoChoice) { _, newItem in
+            guard let newItem else { return }
+            photoChoice = nil // 先清掉,之後重選同一張也會再觸發
+            Task { await prepareCrop(newItem) }
+        }
+        .sheet(item: $cropItem) { item in
+            CarrierPhotoCropView(image: item.image) { cropped in
+                cropItem = nil
+                saveCropped(cropped)
+            } onCancel: {
+                cropItem = nil
+            }
         }
         .alert("在主畫面顯示條碼？", isPresented: $confirmDisplay) {
             Button("取消", role: .cancel) {}
@@ -95,7 +106,7 @@ struct CarrierView: View {
                     Label(hasPhoto ? "更換小工具照片" : "選擇小工具照片（可略過）", systemImage: "photo")
                         .frame(minHeight: 44)
                 }
-                Text("只將選到的照片縮小後存在本機。照片會滿版顯示在小工具和上面這張卡。")
+                Text("只將選到的照片縮小後存在本機。選完會自動裁成滿版,還能拖移、縮放調整。")
                     .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
                 if hasPhoto { Button("移除小工具照片", role: .destructive, action: removePhoto).frame(minHeight: 44) }
                 Text("桌面更新時間由 iOS 決定。若要立即遮住條碼，請先移除小工具。")
@@ -178,34 +189,34 @@ struct CarrierView: View {
         } catch { problem = "沒有儲存外觀設定，請再試一次。" }
     }
 
-    private func savePhoto(_ item: PhotosPickerItem) async {
+    /// 選完照片先縮到編輯用大小,開裁切畫面(自動滿版置中,可手動調)。
+    private func prepareCrop(_ item: PhotosPickerItem) async {
+        guard let data = try? await item.loadTransferable(type: Data.self), !data.isEmpty, data.count <= 25_000_000,
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 1600
+              ] as CFDictionary)
+        else {
+            if !Task.isCancelled { problem = "讀不到這張照片，請試試較小的靜態照片。" }
+            return
+        }
+        guard !Task.isCancelled else { return }
+        problem = nil
+        cropItem = CarrierCropItem(image: UIImage(cgImage: thumb))
+    }
+
+    /// 裁切完成:存進 App Group,更新預覽卡並請小工具重整。
+    private func saveCropped(_ data: Data) {
         do {
-            guard let data = try await item.loadTransferable(type: Data.self), !data.isEmpty, data.count <= 25_000_000,
-                  let source = CGImageSourceCreateWithData(data as CFData, nil),
-                  let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                    kCGImageSourceCreateThumbnailFromImageAlways: true,
-                    kCGImageSourceCreateThumbnailWithTransform: true,
-                    kCGImageSourceThumbnailMaxPixelSize: 720
-                  ] as CFDictionary),
-                  let jpeg = UIImage(cgImage: thumb).jpegData(compressionQuality: 0.8)
-            else {
-                if !Task.isCancelled, photoChoice?.itemIdentifier == item.itemIdentifier {
-                    problem = "讀不到這張照片，請試試較小的靜態照片。"
-                    photoChoice = nil
-                }
-                return
-            }
-            guard !Task.isCancelled, photoChoice?.itemIdentifier == item.itemIdentifier else { return }
-            try CarrierCode.setWidgetPhoto(jpeg)
-            photoData = jpeg
+            try CarrierCode.setWidgetPhoto(data)
+            photoData = data
             hasPhoto = true
             problem = nil
-            photoChoice = nil
             WidgetCenter.shared.reloadTimelines(ofKind: CarrierCode.widgetKind)
         } catch {
-            guard !Task.isCancelled, photoChoice?.itemIdentifier == item.itemIdentifier else { return }
             problem = "沒有儲存照片，請再試一次。"
-            photoChoice = nil
         }
     }
 
@@ -243,5 +254,129 @@ struct CarrierView: View {
         } catch {
             problem = show ? "沒有開啟成功，先用 App 內條碼。" : "沒有關閉成功。請先移除主畫面小工具。"
         }
+    }
+}
+
+/// 裁切 sheet 的 identifiable 包裝。
+struct CarrierCropItem: Identifiable {
+    let id = UUID()
+    let image: UIImage
+}
+
+// MARK: - 小工具照片裁切:開啟時自動滿版置中;可拖移位置、兩指縮放;輸出 1080×1080 JPEG
+// 方形裁切對小/大尺寸剛好滿版;中尺寸顯示時再依 scaledToFill 取中段。
+struct CarrierPhotoCropView: View {
+    let image: UIImage
+    let onSave: (Data) -> Void
+    let onCancel: () -> Void
+
+    @State private var scale: CGFloat = 1
+    @State private var offset: CGSize = .zero
+    @State private var side: CGFloat = 300
+    @GestureState private var dragOffset: CGSize = .zero
+    @GestureState private var pinchScale: CGFloat = 1
+    private var totalScale: CGFloat { scale * pinchScale }
+    private var totalOffset: CGSize {
+        CGSize(width: offset.width + dragOffset.width, height: offset.height + dragOffset.height)
+    }
+    /// 讓圖片剛好填滿方形框的基礎倍率。
+    private var base: CGFloat { side / min(image.size.width, image.size.height) }
+    private var displaySize: CGSize {
+        CGSize(width: image.size.width * base * totalScale,
+               height: image.size.height * base * totalScale)
+    }
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text("調整小工具照片").font(SMKFont.heading(18))
+            Text("拖移位置、兩指縮放；白色條碼會蓋在照片最下方。")
+                .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+            ZStack {
+                SMKColor.ink
+                Image(uiImage: image)
+                    .resizable()
+                    .frame(width: displaySize.width, height: displaySize.height)
+                    .offset(totalOffset)
+                    .gesture(dragGesture)
+                    .gesture(magnifyGesture)
+                // 條碼位置提示
+                VStack {
+                    Spacer(minLength: 0)
+                    Rectangle().fill(Color.white.opacity(0.85))
+                        .frame(height: side * 0.22)
+                        .overlay { Text("條碼會在這裡").font(SMKFont.caption(11)).foregroundStyle(SMKColor.inkMuted) }
+                        .allowsHitTesting(false)
+                }
+            }
+            .frame(width: side, height: side)
+            .clipped()
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(SMKColor.ink, lineWidth: 2))
+            HStack(spacing: 12) {
+                Button("重新選照片", action: onCancel)
+                    .buttonStyle(HardButtonStyle(fill: SMKColor.card))
+                Button("使用這個裁切") {
+                    if let data = renderCropped() { onSave(data) }
+                }
+                .buttonStyle(HardButtonStyle())
+            }
+        }
+        .padding(16).padding(.bottom, 24)
+        .background(SMKColor.paper.ignoresSafeArea())
+        .background(
+            GeometryReader { geo in
+                Color.clear.onAppear { side = min(geo.size.width - 48, 340) }
+            }
+        )
+    }
+
+    private var dragGesture: some Gesture {
+        DragGesture()
+            .updating($dragOffset) { value, state, _ in state = value.translation }
+            .onEnded { value in
+                offset = clamped(CGSize(width: offset.width + value.translation.width,
+                                        height: offset.height + value.translation.height),
+                                 scale: scale)
+            }
+    }
+
+    private var magnifyGesture: some Gesture {
+        MagnifyGesture()
+            .updating($pinchScale) { value, state, _ in state = value.magnification }
+            .onEnded { value in
+                let next = min(max(scale * value.magnification, 1), 8)
+                scale = next
+                offset = clamped(offset, scale: next)
+            }
+    }
+
+    /// 不讓圖片移出框外(永遠蓋滿)。
+    private func clamped(_ candidate: CGSize, scale: CGFloat) -> CGSize {
+        let w = image.size.width * base * scale
+        let h = image.size.height * base * scale
+        let maxX = max((w - side) / 2, 0)
+        let maxY = max((h - side) / 2, 0)
+        return CGSize(width: min(max(candidate.width, -maxX), maxX),
+                      height: min(max(candidate.height, -maxY), maxY))
+    }
+
+    /// 把目前看到的方形區域輸出成 1080×1080 JPEG。
+    private func renderCropped() -> Data? {
+        let appliedScale = totalScale
+        let appliedOffset = clamped(totalOffset, scale: appliedScale)
+        let factor = base * appliedScale // 影像點 → 畫面點
+        let cropPoints = side / factor   // 可見方形在影像點的邊長
+        let originX = ((displaySize.width - side) / 2 - appliedOffset.width) / factor
+        let originY = ((displaySize.height - side) / 2 - appliedOffset.height) / factor
+        let out: CGFloat = 1080
+        let k = out / cropPoints
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: out, height: out), format: format)
+        let result = renderer.image { _ in
+            image.draw(in: CGRect(x: -originX * k, y: -originY * k,
+                                  width: image.size.width * k, height: image.size.height * k))
+        }
+        return result.jpegData(compressionQuality: 0.8)
     }
 }

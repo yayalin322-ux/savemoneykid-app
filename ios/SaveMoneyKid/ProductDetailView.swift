@@ -12,11 +12,16 @@ struct ProductDetailView: View {
     private var quantity: Int { store.quantity(for: product.id) }
 
     /// 加入購物車:商品縮小飛進右上角的購物車圖示。
+    /// 圓點長駐在畫面階層(不插拔),flyEnd 是純屬性動畫,不會被插入交易吃掉,連點或快速操作後也會重置。
     private func flyToCart() {
         guard !flying else { return }
         flying = true
         flyEnd = false
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { flying = false }
+        withAnimation(.easeIn(duration: 0.55)) { flyEnd = true }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+            flying = false
+            flyEnd = false
+        }
     }
 
     var body: some View {
@@ -112,33 +117,26 @@ struct ProductDetailView: View {
         .catalogShortcuts()
         .onAppear { ProductViewLog.record(product.id) }
         .overlay {
-            if flying {
-                GeometryReader { geo in
-                    Group {
-                        if let url = product.imageURL {
-                            CachedProductImage(url: url, iconSize: 26, maxPixel: 200)
-                        } else {
-                            Image(systemName: "bag.fill").font(.system(size: 26))
-                                .foregroundStyle(SMKColor.inkMuted)
-                        }
-                    }
-                    .frame(width: 76, height: 76)
-                    .background(Color.white, in: Circle())
-                    .overlay(Circle().stroke(SMKColor.ink, lineWidth: 2))
-                    .scaleEffect(flyEnd ? 0.22 : 1)
-                    .opacity(flyEnd ? 0.15 : 1)
-                    .position(x: flyEnd ? geo.size.width - 52 : geo.size.width / 2,
-                              y: flyEnd ? 20 : geo.size.height * 0.45)
-                    .onAppear {
-                        // 延一個 runloop 再起跑:不然「圓點出現」跟「飛到終點」會併進同一次更新,
-                        // 圓點一出來就在終點(又小又淡),實機上看起來就像沒有動畫。
-                        DispatchQueue.main.async {
-                            withAnimation(.easeIn(duration: 0.55)) { flyEnd = true }
-                        }
+            // 圓點永遠在階層裡,平時 opacity 0;不插拔就沒有插入交易併吞動畫的問題。
+            GeometryReader { geo in
+                Group {
+                    if let url = product.imageURL {
+                        CachedProductImage(url: url, iconSize: 26, maxPixel: 200)
+                    } else {
+                        Image(systemName: "bag.fill").font(.system(size: 26))
+                            .foregroundStyle(SMKColor.inkMuted)
                     }
                 }
-                .allowsHitTesting(false)
+                .frame(width: 76, height: 76)
+                .background(Color.white, in: Circle())
+                .overlay(Circle().stroke(SMKColor.ink, lineWidth: 2))
+                .scaleEffect(flyEnd ? 0.22 : 1)
+                .opacity(flying ? (flyEnd ? 0.15 : 1) : 0)
+                .position(x: flyEnd ? geo.size.width - 52 : geo.size.width / 2,
+                          y: flyEnd ? 20 : geo.size.height * 0.45)
             }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
     }
 }

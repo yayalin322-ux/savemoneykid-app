@@ -8,7 +8,7 @@ struct RootView: View {
     @State private var toolsPath = NavigationPath()
 
     enum Tab: Hashable { case home, deals, ledger, settings }
-    enum Tool: Hashable { case carrier, preferences, privacy, terms }
+    enum Tool: Hashable { case carrier, preferences, privacy, terms, feedback, faq }
 
     var body: some View {
         TabView(selection: $selection) {
@@ -58,6 +58,8 @@ struct RootView: View {
                 case .preferences: SettingsView(prefs: $prefs).navigationTitle("偏好設定").navigationBarTitleDisplayMode(.inline).catalogShortcuts()
                 case .privacy: LegalDocumentView(title: "隱私權政策", text: LegalText.privacy)
                 case .terms: LegalDocumentView(title: "服務條款", text: LegalText.terms)
+                case .feedback: FeedbackView().navigationTitle("問題回報").navigationBarTitleDisplayMode(.inline).catalogShortcuts()
+                case .faq: FAQView().catalogShortcuts()
                 }
             }
         }

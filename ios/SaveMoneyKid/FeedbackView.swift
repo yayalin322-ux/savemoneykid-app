@@ -3,9 +3,9 @@ import UIKit
 import Security
 
 // MARK: - 問題回報:分類＋描述 POST 到網站 API;receiptToken 存 Keychain,之後 App 內讀回覆
-// API 契約(問題回報 API v1,網站端上線後即通):
-//   POST https://deals.yayalin.com/api/feedback  帶 Idempotency-Key(每筆草稿一個 UUID,重試沿用)
-//   body {content, category(bug/feedback/other), appVersion, platform(ios), clientTime} → 201 {id, createdAt, receiptToken}
+// API 契約(問題回報 API v1,正式站 https://savemoneykid.yayalin.com):
+//   POST https://savemoneykid.yayalin.com/api/feedback  帶 Idempotency-Key(每筆草稿一個 UUID,重試沿用)
+//   body {content, category(bug/feedback/other), appVersion, platform(ios), clientTime, email(選填,登入時附上,收受理與回覆通知信)} → 201 {id, createdAt, receiptToken}
 //   GET  /api/feedback/{id} 帶 Authorization: Bearer <receiptToken> → {id, status(new/replied), replies[]}
 //   錯誤一律 {error:{code,message}};404 = 尚未開放或收據無效
 
@@ -60,7 +60,7 @@ enum ReportVault {
 enum FeedbackError: Error { case notReady, failed }
 
 enum FeedbackService {
-    static let base = "https://deals.yayalin.com/api/feedback"
+    static let base = "https://savemoneykid.yayalin.com/api/feedback"
 
     /// 介面分類對到 API 的三種值。
     static let categoryMap: [String: String] = [
@@ -75,14 +75,17 @@ enum FeedbackService {
     }
 
     /// 送出回報。idempotencyKey 由表單在建立草稿時產生,重試沿用同一個。
-    static func send(category: String, message: String, idempotencyKey: String) async throws -> StoredReport {
-        let payload: [String: String] = [
+    /// email 選填:使用者已登入時附上,網站用來寄受理與回覆通知信。
+    static func send(category: String, message: String, idempotencyKey: String, email: String? = nil) async throws -> StoredReport {
+        var payload: [String: String] = [
             "content": String(message.trimmingCharacters(in: .whitespacesAndNewlines).prefix(2000)),
             "category": categoryMap[category] ?? "other",
             "appVersion": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown",
             "platform": "ios",
             "clientTime": ISO8601DateFormatter().string(from: .now)
         ]
+        let trimmedEmail = email?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !trimmedEmail.isEmpty { payload["email"] = trimmedEmail }
         var request = URLRequest(url: URL(string: base)!)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -133,6 +136,7 @@ enum FeedbackService {
 // MARK: 回報表單 + 我的回報
 struct FeedbackView: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var auth: AuthManager
     @State private var category = "功能異常"
     @State private var message = ""
     @State private var sending = false
@@ -168,6 +172,10 @@ struct FeedbackView: View {
                         .accessibilityLabel("問題描述")
                     Text("請勿填入密碼、驗證碼或其他敏感資料。會附上 App 版本和平台方便排查，不會附帳目或個人資料。回覆顯示在下方「我的回報」。")
                         .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+                    if let email = auth.profile?.email, !email.isEmpty {
+                        Text("已登入：會附上 \(email)，受理和回覆也會寄到這個信箱。")
+                            .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+                    }
                 }
                 .padding(14).hardCard()
                 Button(sending ? "傳送中…" : "送出回報") { Task { await send() } }
@@ -228,7 +236,8 @@ struct FeedbackView: View {
         defer { sending = false }
         do {
             let report = try await FeedbackService.send(category: category, message: message,
-                                                        idempotencyKey: draftKey)
+                                                        idempotencyKey: draftKey,
+                                                        email: auth.profile?.email)
             ReportVault.append(report)
             reports = ReportVault.load()
             draftKey = UUID().uuidString

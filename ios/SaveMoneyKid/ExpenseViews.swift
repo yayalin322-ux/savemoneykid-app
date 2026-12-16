@@ -618,7 +618,7 @@ struct AmountDialRow: View {
                         }
                     }
                 }
-                .opacity(activeDial == nil ? 1 : 0.35)
+                .opacity(activeDial == nil ? 1 : 0.08) // 轉盤出現時底下位數圈淡化到幾乎看不見
                 if let activeDial {
                     digitFan(center: fanCenter(dial: activeDial, cell: cell, width: geo.size.width, origin: origin), dial: activeDial)
                         .transition(.scale(scale: 0.5).combined(with: .opacity))
@@ -753,10 +753,10 @@ struct SwipeExpenseCard: View {
             .padding(.horizontal, 12).frame(minHeight: 48)
             .background(SMKColor.card, in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(SMKColor.ink, lineWidth: 1.5))
-            .opacity(activeCategory == nil ? 1 : 0.4)
+            .opacity((activeCategory == nil && !dialActive) ? 1 : 0.08) // 轉盤出現時底下內容淡化到幾乎看不見
             AmountDialRow(amount: $amount, fanActive: $dialActive, cardSize: cardSize)
+                .opacity(activeCategory == nil ? 1 : 0.08)
             gestureArea
-                .opacity(dialActive ? 0.35 : 1)
             Text("金額按住位數滑到數字放開，超過 9999 直接打字。滑到分類不放會出現細分轉盤：轉到細分放開就存細分、放中間不選細分、滑出圓外放開取消；點一下直接存。")
                 .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
                 .opacity((dialActive || activeCategory != nil) ? 0 : 1) // 轉盤出現時先藏起來,不跟轉盤搶畫面
@@ -811,7 +811,6 @@ struct SwipeExpenseCard: View {
                                     .background(activeCategory == cat ? SMKColor.yellow : SMKColor.card,
                                                 in: RoundedRectangle(cornerRadius: 9))
                                     .overlay(RoundedRectangle(cornerRadius: 9).stroke(SMKColor.ink, lineWidth: 1))
-                                    .opacity(activeCategory == nil || activeCategory == cat ? 1 : 0.35)
                                     .accessibilityLabel(cat.rawValue)
                                 }
                             }
@@ -819,6 +818,7 @@ struct SwipeExpenseCard: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .opacity((dialActive || activeCategory != nil) ? 0.08 : 1) // 轉盤出現時底下分類格淡化到幾乎看不見,轉盤區域保持乾淨
                 if let activeCategory, let value,
                    let center = fanCenter(of: activeCategory, cellWidth: cellWidth, gridWidth: geo.size.width, gridOrigin: gridOrigin) {
                     categoryFan(center: center, category: activeCategory, amount: value)

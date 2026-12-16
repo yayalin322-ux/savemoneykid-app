@@ -255,26 +255,23 @@ struct SettingsView: View {
     }
 
     // MARK: 聯絡支持
+    // 用 value 型 NavigationLink(跟上一層設定選單同一種寫法,該處已驗證可推頁);
+    // 舊的 destination 型加 .buttonStyle(.plain) 在 ScrollView 裡實機不觸發導覽。
     private var supportCard: some View {
         VStack(alignment: .leading, spacing: 4) {
-            supportRow("問題回報", systemImage: "exclamationmark.bubble") { FeedbackView() }
+            supportRow("問題回報", systemImage: "exclamationmark.bubble", route: .feedback)
             Divider()
-            supportRow("常見問題", systemImage: "questionmark.bubble") { FAQView() }
+            supportRow("常見問題", systemImage: "questionmark.bubble", route: .faq)
             Divider()
-            supportRow("隱私權政策", systemImage: "hand.raised") {
-                LegalDocumentView(title: "隱私權政策", text: LegalText.privacy)
-            }
+            supportRow("隱私權政策", systemImage: "hand.raised", route: .privacy)
             Divider()
-            supportRow("服務條款", systemImage: "doc.text") {
-                LegalDocumentView(title: "服務條款", text: LegalText.terms)
-            }
+            supportRow("服務條款", systemImage: "doc.text", route: .terms)
         }
         .padding(14).hardCard()
     }
 
-    private func supportRow<Destination: View>(_ title: String, systemImage: String,
-                                               @ViewBuilder destination: () -> Destination) -> some View {
-        NavigationLink(destination: destination()) {
+    private func supportRow(_ title: String, systemImage: String, route: RootView.Tool) -> some View {
+        NavigationLink(value: route) {
             HStack {
                 Label(title, systemImage: systemImage)
                     .font(SMKFont.body(15, weight: .bold))
