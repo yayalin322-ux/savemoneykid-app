@@ -290,8 +290,9 @@ struct PeriodReviewView: View {
     @State private var index = 0
     @State private var progress: Double = 0
     @State private var paused = false
-    @State private var shareImage: ShareImage?
-    @State private var shareVideo: ShareFile?
+    /// 分享表一次只能掛一個:圖片和影片共用這一個,避免兩個 sheet 掛在同一個 view 時其中一個開不出來。
+    @State private var sharePayload: SharePayload?
+    @State private var videoFailed = false
     @EnvironmentObject private var catalog: CatalogStore
     @EnvironmentObject private var store: LocalStore
     @State private var videoProgress: Double?
@@ -315,15 +316,12 @@ struct PeriodReviewView: View {
             segments = ReviewSegments.build(summary, products: catalog.products, cartSavings: savings)
         }
         .onReceive(ticker) { _ in
-            guard !paused, !segments.isEmpty, shareImage == nil, shareVideo == nil, videoProgress == nil else { return }
+            guard !paused, !segments.isEmpty, sharePayload == nil, videoProgress == nil else { return }
             progress += 0.05 / holdSeconds
             if progress >= 1 { advance() }
         }
-        .sheet(item: $shareImage) { item in
-            ActivityView(items: [item.image]) { shareImage = nil }
-        }
-        .sheet(item: $shareVideo) { item in
-            ActivityView(items: [item.url]) { shareVideo = nil }
+        .sheet(item: $sharePayload) { payload in
+            ActivityView(items: payload.items) { sharePayload = nil }
         }
     }
 
@@ -351,6 +349,12 @@ struct PeriodReviewView: View {
                     .id(segments[index].id)
                     .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
                                             removal: .move(edge: .leading).combined(with: .opacity)))
+            } else {
+                // 保險:資料組不出來時顯示說明,不留空白卡片。
+                Text("這段期間還沒有足夠的資料可以回顧。")
+                    .font(SMKFont.body(15)).foregroundStyle(SMKColor.inkMuted)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(SMKColor.card)
             }
             // 左右點按區
             HStack(spacing: 0) {
@@ -391,6 +395,10 @@ struct PeriodReviewView: View {
             }
             .buttonStyle(HardButtonStyle(fill: SMKColor.card, isEnabled: videoProgress == nil))
             .disabled(videoProgress != nil)
+            if videoFailed {
+                Text("影片沒有產生成功，請關閉回顧再試一次。")
+                    .font(SMKFont.caption()).foregroundStyle(SMKColor.coral)
+            }
             HStack {
                 Text("點左回上段 · 點右跳下段 · 左右滑也可以")
                     .font(SMKFont.caption(12)).foregroundStyle(SMKColor.inkMuted)
@@ -414,16 +422,17 @@ struct PeriodReviewView: View {
         withAnimation(.springIfEnabled) { index = max(index - 1, 0); progress = 0 }
     }
 
-    /// 把全部段落錄成 720×1280(9:16)MP4,每段約 2.2 秒。
+    /// 把全部段落錄成 720×1280(9:16)MP4,每段約 2.2 秒;失敗會在按鈕下方顯示原因提示。
     private func makeVideo() {
         guard videoProgress == nil, !segments.isEmpty else { return }
         videoProgress = 0
+        videoFailed = false
         Task { @MainActor in
             let url = await ReviewVideoRenderer.render(segments: segments) { done in
                 videoProgress = done
             }
             videoProgress = nil
-            if let url { shareVideo = ShareFile(url: url) }
+            if let url { sharePayload = SharePayload(items: [url]) } else { videoFailed = true }
         }
     }
 
@@ -434,14 +443,14 @@ struct PeriodReviewView: View {
         let card = ReviewSegmentView(segment: segments[index]).frame(width: 360, height: 640)
         let renderer = ImageRenderer(content: card)
         renderer.scale = 3
-        shareImage = renderer.uiImage.map(ShareImage.init)
+        if let image = renderer.uiImage { sharePayload = SharePayload(items: [image]) }
     }
 }
 
-/// sheet(item:) 用的分享圖包裝。
-struct ShareImage: Identifiable {
-    let image: UIImage
-    var id: ObjectIdentifier { ObjectIdentifier(image) }
+/// sheet(item:) 用的分享內容包裝:圖片或影片檔共用。
+struct SharePayload: Identifiable {
+    let id = UUID()
+    let items: [Any]
 }
 
 // MARK: 系統分享表(可選 IG 限動、LINE 等)
@@ -456,12 +465,6 @@ struct ActivityView: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
-}
-
-/// sheet(item:) 用的影片檔包裝。
-struct ShareFile: Identifiable {
-    let url: URL
-    var id: String { url.absoluteString }
 }
 
 // MARK: - 回顧影片合成:逐段逐格用 ImageRenderer 出圖,AVAssetWriter 編成 MP4
@@ -482,28 +485,56 @@ enum ReviewVideoRenderer {
             AVVideoHeightKey: Int(size.height)
         ]
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
+        input.expectsMediaDataInRealTime = false
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32ARGB
         ])
+        guard writer.canAdd(input) else { return nil }
         writer.add(input)
-        writer.startWriting()
+        guard writer.startWriting() else { return nil }
         writer.startSession(atSourceTime: .zero)
 
         let framesPerSegment = Int(Double(fps) * secondsPerSegment)
         let totalFrames = segments.count * framesPerSegment
         var frame: Int64 = 0
+        var failedFrames = 0
         for segment in segments {
             for f in 0..<framesPerSegment {
+                // 寫入器出錯就停,不再繼續燒時間。
+                if writer.status == .failed || failedFrames > 10 {
+                    input.markAsFinished()
+                    await writer.finishWriting()
+                    try? FileManager.default.removeItem(at: url)
+                    return nil
+                }
                 let p = Double(f) / Double(framesPerSegment - 1)
+                var appended = false
                 autoreleasepool {
                     let view = ReviewSegmentView(segment: segment, videoProgress: p)
                         .frame(width: size.width / 2, height: size.height / 2)
                     let renderer = ImageRenderer(content: view)
                     renderer.scale = 2
                     if let image = renderer.uiImage, let buffer = image.videoPixelBuffer() {
-                        while !input.isReadyForMoreMediaData { }
-                        adaptor.append(buffer, withPresentationTime: CMTime(value: frame, timescale: fps))
+                        appended = adaptor.append(buffer, withPresentationTime: CMTime(value: frame, timescale: fps))
                     }
+                }
+                if !appended {
+                    // 輸入佇列滿了就讓出主執行緒等一下再試;持續失敗由上方的 failedFrames 上限擋下。
+                    var waited = 0
+                    while !input.isReadyForMoreMediaData, waited < 250, writer.status != .failed {
+                        try? await Task.sleep(for: .milliseconds(2))
+                        waited += 1
+                    }
+                    autoreleasepool {
+                        let view = ReviewSegmentView(segment: segment, videoProgress: p)
+                            .frame(width: size.width / 2, height: size.height / 2)
+                        let renderer = ImageRenderer(content: view)
+                        renderer.scale = 2
+                        if let image = renderer.uiImage, let buffer = image.videoPixelBuffer() {
+                            appended = adaptor.append(buffer, withPresentationTime: CMTime(value: frame, timescale: fps))
+                        }
+                    }
+                    if !appended { failedFrames += 1 }
                 }
                 frame += 1
                 if frame % 5 == 0 {
@@ -514,7 +545,11 @@ enum ReviewVideoRenderer {
         }
         input.markAsFinished()
         await writer.finishWriting()
-        return writer.status == .completed ? url : nil
+        guard writer.status == .completed else {
+            try? FileManager.default.removeItem(at: url)
+            return nil
+        }
+        return url
     }
 }
 

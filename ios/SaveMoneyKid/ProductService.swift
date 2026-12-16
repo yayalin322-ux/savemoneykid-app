@@ -151,18 +151,33 @@ final class PriceAlertStore: ObservableObject {
 
     /// 各商品上次同步看到的價格。
     @Published private(set) var lastSeen: [String: Int] = [:]
+    /// 商品頁手動開啟「價格變動提醒」的商品:有漲跌都通知(自動追蹤的維持只有降價才通知)。
+    @Published private(set) var manualWatches: Set<String> = []
     private let key = "smk.priceDrops.v1"
+    private let watchKey = "smk.priceWatches.v1"
 
     private init() {
         if let data = UserDefaults.standard.data(forKey: key),
            let saved = try? JSONDecoder().decode([String: Int].self, from: data) {
             lastSeen = saved
         }
+        if let saved = UserDefaults.standard.array(forKey: watchKey) as? [String] {
+            manualWatches = Set(saved)
+        }
     }
 
-    /// 自動追蹤的商品:購物車 + 逛過的。
+    func isWatching(_ id: String) -> Bool { manualWatches.contains(id) }
+
+    /// 商品頁的「價格變動提醒」開關。
+    func toggleWatch(_ id: String) {
+        if manualWatches.contains(id) { manualWatches.remove(id) } else { manualWatches.insert(id) }
+        UserDefaults.standard.set(Array(manualWatches), forKey: watchKey)
+    }
+
+    /// 追蹤的商品:購物車 + 逛過的(自動) + 商品頁手動開啟的。
     private var watchedIDs: Set<String> {
         var ids = ProductViewLog.allIDs()
+        ids.formUnion(manualWatches)
         if let data = UserDefaults.standard.data(forKey: "smk.localData.v1"),
            let local = try? JSONDecoder().decode(LocalData.self, from: data) {
             ids.formUnion(local.cartQuantities.keys)
@@ -170,15 +185,19 @@ final class PriceAlertStore: ObservableObject {
         return ids
     }
 
-    /// 每次同步到最新價格後呼叫;追蹤中的商品比上次看到的低就發本機通知(第一次看到不發)。
+    /// 每次同步到最新價格後呼叫;手動追蹤的有漲跌都通知,自動追蹤的比上次看到的低才通知(第一次看到不發)。
     func evaluate(products: [Product]) {
         let watched = watchedIDs
         guard !watched.isEmpty else { return }
         let enabled = UserPreferences.load().priceDropNotifications != false
         var changed = false
         for product in products where watched.contains(product.id) {
-            if let seen = lastSeen[product.id], product.price < seen, enabled {
-                notify(product: product, from: seen)
+            if let seen = lastSeen[product.id], product.price != seen, enabled {
+                if manualWatches.contains(product.id) {
+                    notifyChange(product: product, from: seen)
+                } else if product.price < seen {
+                    notify(product: product, from: seen)
+                }
             }
             if lastSeen[product.id] != product.price {
                 lastSeen[product.id] = product.price
@@ -186,6 +205,19 @@ final class PriceAlertStore: ObservableObject {
             }
         }
         if changed { persist() }
+    }
+
+    /// 手動追蹤的商品:價格有變動(漲或跌)就發本機通知。
+    private func notifyChange(product: Product, from oldPrice: Int) {
+        let dropped = product.price < oldPrice
+        let content = UNMutableNotificationContent()
+        content.title = dropped ? "關注商品降價了" : "關注商品價格變動"
+        content.body = "\(product.name) 從 NT$\(oldPrice.formatted()) \(dropped ? "降到" : "漲到") NT$\(product.price.formatted())。"
+        content.sound = .default
+        let request = UNNotificationRequest(identifier: "smk.priceChange.\(product.id)",
+                                            content: content,
+                                            trigger: NotificationTiming.quietHoursTrigger)
+        UNUserNotificationCenter.current().add(request)
     }
 
     private func notify(product: Product, from oldPrice: Int) {

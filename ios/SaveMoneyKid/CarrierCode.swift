@@ -156,32 +156,50 @@ enum CarrierWidgetColors {
     }
 }
 
+/// 小工具尺寸:條碼高度與字級依尺寸放大。
+enum CarrierWidgetSize {
+    case small, medium, large
+    var barcodeHeight: CGFloat {
+        switch self { case .small: return 32; case .medium: return 44; case .large: return 56 }
+    }
+    var labelSize: CGFloat {
+        switch self { case .small: return 9; case .medium: return 11; case .large: return 13 }
+    }
+    var barVerticalPadding: CGFloat {
+        switch self { case .small, .medium: return 5; case .large: return 8 }
+    }
+}
+
 struct CarrierWidgetContentView: View {
     let payload: String
     let photo: Data?
     let style: CarrierWidgetStyle
-    var small: Bool = false
+    var size: CarrierWidgetSize = .medium
     @Environment(\.colorScheme) private var colorScheme
 
     private var isDark: Bool { colorScheme == .dark }
 
-    // 滿版照片(或底色) + 貼底白底黑條條碼,不留邊緣、不加裝飾。
+    // 滿版照片(或底色)整張鋪底,白底黑條條碼用疊層貼在下方;
+    // 不用上下排列,照片再大也不會把條碼擠出版面,三種尺寸都一定有條碼。
     var body: some View {
-        VStack(spacing: 0) {
+        ZStack {
             background
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .clipped()
-            VStack(spacing: 2) {
-                CarrierBarcode(payload: payload)
-                    .frame(height: small ? 32 : 44)
-                Text(payload)
-                    .font(.system(size: small ? 9 : 11, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(CarrierWidgetColors.ink)
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                VStack(spacing: 2) {
+                    CarrierBarcode(payload: payload)
+                        .frame(height: size.barcodeHeight)
+                    Text(payload)
+                        .font(.system(size: size.labelSize, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(CarrierWidgetColors.ink)
+                }
+                .padding(.horizontal, 8).padding(.vertical, size.barVerticalPadding)
+                .frame(maxWidth: .infinity)
+                .background(Color.white)
+                .privacySensitive()
             }
-            .padding(.horizontal, 8).padding(.vertical, 5)
-            .frame(maxWidth: .infinity)
-            .background(Color.white)
-            .privacySensitive()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

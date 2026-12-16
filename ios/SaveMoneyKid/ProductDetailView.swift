@@ -5,6 +5,7 @@ struct ProductDetailView: View {
     let product: Product
     @EnvironmentObject private var store: LocalStore
     @EnvironmentObject private var catalog: CatalogStore
+    @EnvironmentObject private var priceAlerts: PriceAlertStore
     @Environment(\.openURL) private var openURL
     @State private var flying = false
     @State private var flyEnd = false
@@ -55,6 +56,17 @@ struct ProductDetailView: View {
                 if quantity > 0 {
                     Text("購物車內已有 \(quantity) 件").font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
                 }
+                Button {
+                    priceAlerts.toggleWatch(product.id)
+                    UISelectionFeedbackGenerator().selectionChanged()
+                } label: {
+                    Label(priceAlerts.isWatching(product.id) ? "價格變動會通知你" : "價格變動提醒",
+                          systemImage: priceAlerts.isWatching(product.id) ? "bell.fill" : "bell")
+                }
+                .buttonStyle(HardButtonStyle(fill: priceAlerts.isWatching(product.id) ? SMKColor.yellow : SMKColor.card))
+                .accessibilityHint("開關這個商品的價格變動通知")
+                Text("開啟後，這個商品價格有變動就發本機通知，不用設目標價。")
+                    .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
                 if let url = product.pageURL ?? product.affiliateURL {
                     ShareLink(item: url) {
                         Label("分享好康", systemImage: "square.and.arrow.up")
@@ -118,7 +130,11 @@ struct ProductDetailView: View {
                     .position(x: flyEnd ? geo.size.width - 52 : geo.size.width / 2,
                               y: flyEnd ? 20 : geo.size.height * 0.45)
                     .onAppear {
-                        withAnimation(.easeIn(duration: 0.55)) { flyEnd = true }
+                        // 延一個 runloop 再起跑:不然「圓點出現」跟「飛到終點」會併進同一次更新,
+                        // 圓點一出來就在終點(又小又淡),實機上看起來就像沒有動畫。
+                        DispatchQueue.main.async {
+                            withAnimation(.easeIn(duration: 0.55)) { flyEnd = true }
+                        }
                     }
                 }
                 .allowsHitTesting(false)

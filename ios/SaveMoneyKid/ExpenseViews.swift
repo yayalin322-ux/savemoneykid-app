@@ -338,10 +338,6 @@ struct LedgerView: View {
             .catalogDestinations()
         }
         .sheet(item: $edit) { ExpenseEditor(draft: $0).environmentObject(store) }
-        .fullScreenCover(isPresented: $showWeeklyReview) {
-            PeriodReviewView(summary: PeriodSummary(period: period, entries: entries,
-                                                    all: store.data.expenses, interval: interval))
-        }
         .confirmationDialog("要刪除這筆支出嗎？", isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }
         ), titleVisibility: .visible, presenting: deleting) { entry in
@@ -461,6 +457,14 @@ struct LedgerView: View {
             }
         }
         .padding(14).hardCard()
+        // 全螢幕回顧掛在這張卡片上,不和支出編輯 sheet、刪除確認共用同一個呈現錨點,
+        // 避免多個呈現疊在同一個 view 時回顧開不起來。
+        .fullScreenCover(isPresented: $showWeeklyReview) {
+            PeriodReviewView(summary: PeriodSummary(period: period, entries: entries,
+                                                    all: store.data.expenses, interval: interval))
+                .environmentObject(store)
+                .environmentObject(catalog)
+        }
     }
 }
 
@@ -552,11 +556,16 @@ enum LedgerReminder {
     }
 }
 
+/// 記帳卡片(滑一下記一筆)的座標空間名:兩個轉盤都照它把圓心收進卡片範圍,不超出卡片。
+private let expenseCardSpaceName = "smk.expenseCard"
+
 // MARK: - 數字扇形轉盤:千/百/十/個四個位數,按住滑到 0-9 放開;超過 9999 直接用文字欄打
 struct AmountDialRow: View {
     @Binding var amount: String
     /// 轉盤彈出時通知上層(用來把其他區塊變淡)。
     @Binding var fanActive: Bool
+    /// 記帳卡片的整體大小;有值時轉盤圓心會收進卡片範圍,整個轉盤完整顯示在卡片內。
+    var cardSize: CGSize = .zero
     @State private var activeDial: Int?    // 0=千 1=百 2=十 3=個
     @State private var activeDigit: Int?
 
@@ -566,9 +575,10 @@ struct AmountDialRow: View {
     private let centerRadius: CGFloat = 26
     private var value: Int { Int(amount) ?? 0 }
 
-    init(amount: Binding<String>, fanActive: Binding<Bool> = .constant(false)) {
+    init(amount: Binding<String>, fanActive: Binding<Bool> = .constant(false), cardSize: CGSize = .zero) {
         _amount = amount
         _fanActive = fanActive
+        self.cardSize = cardSize
     }
 
     private func digit(at index: Int) -> Int { (value / places[index]) % 10 }
@@ -579,14 +589,21 @@ struct AmountDialRow: View {
         amount = next == 0 ? "" : String(next)
     }
 
-    /// 轉盤圓心:對齊按下的位數,但水平收在列寬內,不超出畫面。
-    private func fanCenter(dial: Int, cell: CGFloat, width: CGFloat) -> CGPoint {
-        CGPoint(x: min(max(cell * (CGFloat(dial) + 0.5), fanRadius - 8), width - fanRadius + 8), y: 22)
+    /// 轉盤圓心:對齊按下的位數,水平收在列寬內;知道卡片大小時再把整個轉盤收進卡片範圍。
+    /// origin 是這一列在卡片座標空間的原點;回傳值是這一列自己的座標。
+    private func fanCenter(dial: Int, cell: CGFloat, width: CGFloat, origin: CGPoint) -> CGPoint {
+        let local = CGPoint(x: min(max(cell * (CGFloat(dial) + 0.5), fanRadius - 8), width - fanRadius + 8), y: 22)
+        guard cardSize.width > 0, cardSize.height > 0 else { return local }
+        let inset: CGFloat = 18
+        let cx = min(max(origin.x + local.x, fanRadius + inset), cardSize.width - fanRadius - inset)
+        let cy = min(max(origin.y + local.y, fanRadius + inset), cardSize.height - fanRadius - inset)
+        return CGPoint(x: cx - origin.x, y: cy - origin.y)
     }
 
     var body: some View {
         GeometryReader { geo in
             let cell = geo.size.width / 4
+            let origin = geo.frame(in: .named(expenseCardSpaceName)).origin
             ZStack {
                 HStack(spacing: 8) {
                     ForEach(0..<4, id: \.self) { i in
@@ -603,7 +620,7 @@ struct AmountDialRow: View {
                 }
                 .opacity(activeDial == nil ? 1 : 0.35)
                 if let activeDial {
-                    digitFan(center: fanCenter(dial: activeDial, cell: cell, width: geo.size.width), dial: activeDial)
+                    digitFan(center: fanCenter(dial: activeDial, cell: cell, width: geo.size.width, origin: origin), dial: activeDial)
                         .transition(.scale(scale: 0.5).combined(with: .opacity))
                         .zIndex(1)
                 }
@@ -618,7 +635,7 @@ struct AmountDialRow: View {
                             }
                         }
                         guard let dial = activeDial else { return }
-                        let center = fanCenter(dial: dial, cell: cell, width: geo.size.width)
+                        let center = fanCenter(dial: dial, cell: cell, width: geo.size.width, origin: origin)
                         let dx = gesture.location.x - center.x
                         let dy = gesture.location.y - center.y
                         let radius = (dx * dx + dy * dy).squareRoot()
@@ -701,13 +718,14 @@ struct SwipeExpenseCard: View {
     @State private var fingerOutside = false
     @State private var savedLabel: String?
     @State private var hint: String?
+    @State private var cardSize: CGSize = .zero
     @FocusState private var amountFocused: Bool
 
     private let columns = 6
     private let cellHeight: CGFloat = 52
     private let spacing: CGFloat = 4
     private let fanRadius: CGFloat = 100
-    private let centerRadius: CGFloat = 30
+    private let centerRadius: CGFloat = 34
     private var rows: Int { (orderedCategories.count + columns - 1) / columns }
     private var value: Int? { Expense.validAmount(amount) }
     private var orderedCategories: [ExpenseCategory] {
@@ -736,11 +754,13 @@ struct SwipeExpenseCard: View {
             .background(SMKColor.card, in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(SMKColor.ink, lineWidth: 1.5))
             .opacity(activeCategory == nil ? 1 : 0.4)
-            AmountDialRow(amount: $amount, fanActive: $dialActive)
+            AmountDialRow(amount: $amount, fanActive: $dialActive, cardSize: cardSize)
             gestureArea
                 .opacity(dialActive ? 0.35 : 1)
             Text("金額按住位數滑到數字放開，超過 9999 直接打字。滑到分類不放會出現細分轉盤：轉到細分放開就存細分、放中間不選細分、滑出圓外放開取消；點一下直接存。")
                 .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+                .opacity((dialActive || activeCategory != nil) ? 0 : 1) // 轉盤出現時先藏起來,不跟轉盤搶畫面
+                .accessibilityHidden(dialActive || activeCategory != nil)
             if let hint {
                 Text(hint).font(SMKFont.caption()).foregroundStyle(SMKColor.coral)
                     .transition(.scale(scale: 0.8).combined(with: .opacity))
@@ -754,6 +774,14 @@ struct SwipeExpenseCard: View {
         .animation(.popIfEnabled, value: savedLabel)
         .animation(.popIfEnabled, value: hint)
         .padding(14).hardCard()
+        .coordinateSpace(name: expenseCardSpaceName)
+        .background(
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { cardSize = geo.size }
+                    .onChange(of: geo.size) { _, newSize in cardSize = newSize }
+            }
+        )
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
@@ -766,6 +794,7 @@ struct SwipeExpenseCard: View {
     private var gestureArea: some View {
         GeometryReader { geo in
             let cellWidth = geo.size.width / CGFloat(columns)
+            let gridOrigin = geo.frame(in: .named(expenseCardSpaceName)).origin
             ZStack {
                 VStack(spacing: spacing) {
                     ForEach(0..<rows, id: \.self) { row in
@@ -791,7 +820,7 @@ struct SwipeExpenseCard: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 if let activeCategory, let value,
-                   let center = fanCenter(of: activeCategory, cellWidth: cellWidth, gridWidth: geo.size.width) {
+                   let center = fanCenter(of: activeCategory, cellWidth: cellWidth, gridWidth: geo.size.width, gridOrigin: gridOrigin) {
                     categoryFan(center: center, category: activeCategory, amount: value)
                         .transition(.scale(scale: 0.5).combined(with: .opacity))
                         .zIndex(1)
@@ -799,22 +828,28 @@ struct SwipeExpenseCard: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
-            .gesture(dragGesture(cellWidth: cellWidth, gridWidth: geo.size.width))
+            .gesture(dragGesture(cellWidth: cellWidth, gridWidth: geo.size.width, gridOrigin: gridOrigin))
         }
         .frame(height: gridHeight)
     }
 
-    /// 圓心對齊按下的分類格,水平收在格區內,轉盤不超出畫面。
-    private func fanCenter(of category: ExpenseCategory, cellWidth: CGFloat, gridWidth: CGFloat) -> CGPoint? {
+    /// 圓心對齊按下的分類格,水平收在格區內;知道卡片大小時再把整個轉盤收進卡片範圍,不超出卡片。
+    /// gridOrigin 是分類格區在卡片座標空間的原點;回傳值是格區自己的座標。
+    private func fanCenter(of category: ExpenseCategory, cellWidth: CGFloat, gridWidth: CGFloat, gridOrigin: CGPoint) -> CGPoint? {
         guard let index = orderedCategories.firstIndex(of: category) else { return nil }
         let col = CGFloat(index % columns)
         let row = CGFloat(index / columns)
-        let x = min(max((col + 0.5) * cellWidth, fanRadius - 6), gridWidth - fanRadius + 6)
-        let y = row * (cellHeight + spacing) + cellHeight / 2
+        var x = min(max((col + 0.5) * cellWidth, fanRadius - 6), gridWidth - fanRadius + 6)
+        var y = row * (cellHeight + spacing) + cellHeight / 2
+        if cardSize.width > 0, cardSize.height > 0 {
+            let inset: CGFloat = 18
+            x = min(max(gridOrigin.x + x, fanRadius + inset), cardSize.width - fanRadius - inset) - gridOrigin.x
+            y = min(max(gridOrigin.y + y, fanRadius + inset), cardSize.height - fanRadius - inset) - gridOrigin.y
+        }
         return CGPoint(x: x, y: y)
     }
 
-    private func dragGesture(cellWidth: CGFloat, gridWidth: CGFloat) -> some Gesture {
+    private func dragGesture(cellWidth: CGFloat, gridWidth: CGFloat, gridOrigin: CGPoint) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { gesture in
                 if activeCategory == nil {
@@ -826,7 +861,7 @@ struct SwipeExpenseCard: View {
                     UISelectionFeedbackGenerator().selectionChanged()
                 }
                 guard let category = activeCategory,
-                      let center = fanCenter(of: category, cellWidth: cellWidth, gridWidth: gridWidth) else { return }
+                      let center = fanCenter(of: category, cellWidth: cellWidth, gridWidth: gridWidth, gridOrigin: gridOrigin) else { return }
                 let dx = gesture.location.x - center.x
                 let dy = gesture.location.y - center.y
                 let radius = (dx * dx + dy * dy).squareRoot()
@@ -860,10 +895,13 @@ struct SwipeExpenseCard: View {
             }
     }
 
-    /// 圓形細分選單:細分扇區 + 不分細,中間是類別和金額。
+    /// 圓形細分選單:細分扇區 + 不分細;標籤沿各自扇區的角度排,中間是類別和金額。
     private func categoryFan(center: CGPoint, category: ExpenseCategory, amount: Int) -> some View {
         let items = wedgeItems(category)
         let step = 360.0 / Double(items.count)
+        let labelRadius: CGFloat = (centerRadius + fanRadius) / 2 + 1 // 標籤排在扇區中間
+        // 該扇區在標籤半徑處能容納的字寬,讓長標籤自動縮小、不壓到隔壁扇區。
+        let labelWidth = max(2 * labelRadius * sin(CGFloat(step / 2) * .pi / 180) - 10, 30)
         return ZStack {
             ForEach(Array(items.enumerated()), id: \.offset) { i, item in
                 let start = Angle.degrees(Double(i) * step - 90)
@@ -882,24 +920,25 @@ struct SwipeExpenseCard: View {
                 .stroke(SMKColor.ink, lineWidth: 1.5)
                 let mid = (Double(i) * step - 90 + step / 2) * .pi / 180
                 Text(item)
-                    .font(SMKFont.body(13, weight: .bold))
+                    .font(SMKFont.body(12, weight: .bold))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .frame(width: labelWidth)
                     .foregroundStyle(activeSub == item ? .white : SMKColor.ink)
-                    .padding(.horizontal, 7).padding(.vertical, 4)
-                    .background(activeSub == item ? Color.clear : SMKColor.card.opacity(0.85),
-                                in: Capsule())
-                    .position(x: center.x + cos(mid) * 68, y: center.y + sin(mid) * 68)
+                    .position(x: center.x + cos(mid) * labelRadius, y: center.y + sin(mid) * labelRadius)
             }
             Circle()
                 .fill(SMKColor.yellow)
                 .frame(width: centerRadius * 2, height: centerRadius * 2)
                 .overlay(Circle().stroke(SMKColor.ink, lineWidth: 1.5))
                 .position(center)
-            VStack(spacing: 0) {
-                Text(category.rawValue).font(SMKFont.body(13, weight: .bold)).lineLimit(1)
-                Text("NT$\(amount.formatted())").font(SMKFont.caption(11))
+            VStack(spacing: 1) {
+                Text(category.rawValue)
+                    .font(SMKFont.body(13, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
+                Text("NT$\(amount.formatted())")
+                    .font(SMKFont.caption(11)).lineLimit(1).minimumScaleFactor(0.8)
             }
-            .frame(width: centerRadius * 2 - 6)
+            .frame(width: centerRadius * 2 - 10)
             .position(center)
         }
         .shadow(color: SMKColor.shadow, radius: 0, x: 3, y: 4)

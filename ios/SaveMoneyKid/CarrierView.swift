@@ -149,19 +149,20 @@ struct CarrierView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("小工具預覽").font(SMKFont.heading(17))
             if let carrier {
-                widgetPreview(payload: carrier, small: false)
-                widgetPreview(payload: carrier, small: true)
-                Text("這裡顯示的樣子就是桌面小工具的樣子；照片沒出現的話，請重新選一次照片。")
+                widgetPreview(payload: carrier, size: .small)
+                widgetPreview(payload: carrier, size: .medium)
+                widgetPreview(payload: carrier, size: .large)
+                Text("這裡顯示的樣子就是桌面小工具的樣子（小、中、大三種尺寸都有條碼）；照片沒出現的話，請重新選一次照片。")
                     .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
             }
         }
         .padding(14).hardCard()
     }
 
-    private func widgetPreview(payload: String, small: Bool) -> some View {
-        CarrierWidgetContentView(payload: payload, photo: photoData, style: widgetStyle, small: small)
-            .frame(maxWidth: small ? 155 : .infinity)
-            .frame(height: 158)
+    private func widgetPreview(payload: String, size: CarrierWidgetSize) -> some View {
+        CarrierWidgetContentView(payload: payload, photo: photoData, style: widgetStyle, size: size)
+            .frame(maxWidth: size == .small ? 155 : .infinity)
+            .frame(height: size == .large ? 330 : 158)
             .background(CarrierWidgetColors.background(widgetStyle, dark: false))
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)

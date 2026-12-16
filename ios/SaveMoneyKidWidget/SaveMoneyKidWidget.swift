@@ -33,11 +33,19 @@ struct CarrierWidgetView: View {
     @Environment(\.redactionReasons) private var redactionReasons
     @Environment(\.colorScheme) private var colorScheme
 
+    private var widgetSize: CarrierWidgetSize {
+        switch family {
+        case .systemSmall: return .small
+        case .systemMedium: return .medium
+        default: return .large
+        }
+    }
+
     var body: some View {
         Group {
             if let payload = entry.payload, renderingMode == .fullColor, redactionReasons.isEmpty {
                 CarrierWidgetContentView(payload: payload, photo: entry.photo,
-                                         style: entry.style, small: family == .systemSmall)
+                                         style: entry.style, size: widgetSize)
             } else {
                 // 未開啟或隱私遮蔽時：不顯示文字與私人內容，點一下進 App 設定。
                 Image(systemName: "barcode").font(.system(size: 28))
@@ -59,7 +67,7 @@ struct SaveMoneyKidWidget: Widget {
         }
         .configurationDisplayName("手機載具")
         .description("手動開啟後，可在主畫面直接出示載具條碼。")
-        .supportedFamilies([.systemSmall, .systemMedium])
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
         .contentMarginsDisabled()
     }
 }

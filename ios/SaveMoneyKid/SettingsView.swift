@@ -1,7 +1,7 @@
 import SwiftUI
 import AuthenticationServices
 
-// MARK: - 設定:問答答案隨時可改
+// MARK: - 設定:分區為 帳號 / 通知 / 外觀與動畫 / 記帳 / 首頁與偏好 / 聯絡支持 / 關於;問答答案隨時可改
 struct SettingsView: View {
     @Binding var prefs: UserPreferences
     @AppStorage("smk.onboardingDone") private var onboardingDone = true
@@ -16,13 +16,21 @@ struct SettingsView: View {
                         .font(SMKFont.title(26))
                         .foregroundStyle(SMKColor.ink)
 
-                    accountCard
-                    goalCard
-                    categoryCard
-                    budgetCard
-                    extraPreferences
-                    affiliateCard
-                    resetButton
+                    section("帳號") { accountCard }
+                    section("通知") { notificationsCard }
+                    section("外觀與動畫") { appearanceCard }
+                    section("記帳") { expenseCard }
+                    section("首頁與偏好") {
+                        VStack(alignment: .leading, spacing: 14) {
+                            goalCard
+                            categoryCard
+                            budgetCard
+                            browseCard
+                            resetButton
+                        }
+                    }
+                    section("聯絡支持") { supportCard }
+                    section("關於") { aboutCard }
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
@@ -31,9 +39,20 @@ struct SettingsView: View {
         }
     }
 
+    /// 分區標題 + 內容,讓設定分群更清楚。
+    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(SMKFont.heading(15))
+                .foregroundStyle(SMKColor.inkMuted)
+                .padding(.leading, 4)
+            content()
+        }
+    }
+
+    // MARK: 帳號
     private var accountCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("帳號").font(SMKFont.heading(17))
             if let profile = auth.profile {
                 Label(profile.name.isEmpty ? profile.email : "\(profile.name)（\(profile.email)）",
                       systemImage: "person.crop.circle.fill")
@@ -69,6 +88,64 @@ struct SettingsView: View {
         .padding(14).hardCard()
     }
 
+    // MARK: 通知
+    private var notificationsCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle("降價自動通知", isOn: Binding(
+                get: { prefs.priceDropNotifications != false },
+                set: { prefs.priceDropNotifications = $0; prefs.save() }
+            ))
+            .font(SMKFont.body(15, weight: .bold))
+            .tint(SMKColor.coral)
+            Text("購物車和逛過的商品，降價就發本機通知；不用設定目標價。商品頁也可以單獨開「價格變動提醒」。")
+                .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+            Divider()
+            Toggle("每天提醒我記帳", isOn: Binding(
+                get: { prefs.ledgerReminder == true },
+                set: { on in
+                    prefs.ledgerReminder = on
+                    prefs.save()
+                    LedgerReminder.setEnabled(on, hour: LedgerReminder.usualHourFromDisk())
+                }
+            ))
+            .font(SMKFont.body(15, weight: .bold))
+            .tint(SMKColor.coral)
+            Text("時間照你平常用 App 的活躍時段自動推估。")
+                .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+        }
+        .padding(16).hardCard()
+    }
+
+    // MARK: 外觀與動畫
+    private var appearanceCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle("減少動畫效果", isOn: Binding(
+                get: { prefs.reduceAnimations == true },
+                set: { prefs.reduceAnimations = $0; prefs.save() }
+            ))
+            .font(SMKFont.body(15, weight: .bold))
+            .tint(SMKColor.coral)
+            Text("開啟後彈出層和過場直接切換，不播彈性動畫。")
+                .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+        }
+        .padding(16).hardCard()
+    }
+
+    // MARK: 記帳
+    private var expenseCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Picker("常用記帳分類", selection: $prefs.quickExpenseCategory) {
+                Text("未設定").tag(nil as ExpenseCategory?)
+                ForEach(ExpenseCategory.allCases) { Text($0.rawValue).tag(Optional($0)) }
+            }
+            Text("設定後，這個分類會排在手勢記帳的第一格。")
+                .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+        }
+        .padding(16).hardCard()
+        .onChange(of: prefs.quickExpenseCategory) { _, _ in prefs.save() }
+    }
+
+    // MARK: 首頁與偏好
     private var goalCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("你最想做什麼")
@@ -151,48 +228,9 @@ struct SettingsView: View {
         .hardCard()
     }
 
-    private var extraPreferences: some View {
+    private var browseCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("快速入口與排序").font(SMKFont.heading(17))
-            Text("通知").font(SMKFont.heading(17)).padding(.top, 6)
-            Toggle("降價自動通知", isOn: Binding(
-                get: { prefs.priceDropNotifications != false },
-                set: { prefs.priceDropNotifications = $0; prefs.save() }
-            ))
-            .font(SMKFont.body(15, weight: .bold))
-            .tint(SMKColor.coral)
-            Text("購物車和逛過的商品，降價就發本機通知；不用設定目標價。")
-                .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
-            Toggle("每天提醒我記帳", isOn: Binding(
-                get: { prefs.ledgerReminder == true },
-                set: { on in
-                    prefs.ledgerReminder = on
-                    prefs.save()
-                    LedgerReminder.setEnabled(on, hour: LedgerReminder.usualHourFromDisk())
-                }
-            ))
-            .font(SMKFont.body(15, weight: .bold))
-            .tint(SMKColor.coral)
-            Text("時間照你平常用 App 的活躍時段自動推估。")
-                .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
-            Text("動畫").font(SMKFont.heading(17)).padding(.top, 6)
-            Toggle("減少動畫效果", isOn: Binding(
-                get: { prefs.reduceAnimations == true },
-                set: { prefs.reduceAnimations = $0; prefs.save() }
-            ))
-            .font(SMKFont.body(15, weight: .bold))
-            .tint(SMKColor.coral)
-            Text("開啟後彈出層和過場直接切換，不播彈性動畫。")
-                .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
-            NavigationLink {
-                FeedbackView()
-            } label: {
-                Label("問題回報", systemImage: "exclamationmark.bubble")
-                    .font(SMKFont.body(15, weight: .bold))
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            }
-            .buttonStyle(.plain)
-            .padding(.top, 6)
+            Text("逛好康").font(SMKFont.heading(17))
             Picker("逛好康首選", selection: $prefs.featuredTopic) {
                 Text("未設定").tag(nil as DealTopic?)
                 ForEach(DealTopic.allCases) { Text($0.rawValue).tag(Optional($0)) }
@@ -201,27 +239,10 @@ struct SettingsView: View {
                 Text("預設").tag(nil as CatalogPreference?)
                 ForEach(CatalogPreference.allCases) { Text($0.rawValue).tag(Optional($0)) }
             }
-            Picker("常用記帳分類", selection: $prefs.quickExpenseCategory) {
-                Text("未設定").tag(nil as ExpenseCategory?)
-                ForEach(ExpenseCategory.allCases) { Text($0.rawValue).tag(Optional($0)) }
-            }
         }
         .padding(16).hardCard()
         .onChange(of: prefs.featuredTopic) { _, _ in prefs.save() }
         .onChange(of: prefs.catalogPreference) { _, _ in prefs.save() }
-        .onChange(of: prefs.quickExpenseCategory) { _, _ in prefs.save() }
-    }
-
-    private var affiliateCard: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "link")
-                .foregroundStyle(SMKColor.inkMuted)
-            Text("購買按鈕會開啟酷澎分潤連結；商品與價格每小時由本站同步。")
-                .font(SMKFont.caption())
-                .foregroundStyle(SMKColor.inkMuted)
-        }
-        .padding(12)
-        .hardCard(fill: SMKColor.muted, radius: 12)
     }
 
     private var resetButton: some View {
@@ -231,5 +252,102 @@ struct SettingsView: View {
             Text("重新回答偏好問答")
         }
         .buttonStyle(HardButtonStyle(fill: SMKColor.peach))
+    }
+
+    // MARK: 聯絡支持
+    private var supportCard: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            supportRow("問題回報", systemImage: "exclamationmark.bubble") { FeedbackView() }
+            Divider()
+            supportRow("常見問題", systemImage: "questionmark.bubble") { FAQView() }
+            Divider()
+            supportRow("隱私權政策", systemImage: "hand.raised") {
+                LegalDocumentView(title: "隱私權政策", text: LegalText.privacy)
+            }
+            Divider()
+            supportRow("服務條款", systemImage: "doc.text") {
+                LegalDocumentView(title: "服務條款", text: LegalText.terms)
+            }
+        }
+        .padding(14).hardCard()
+    }
+
+    private func supportRow<Destination: View>(_ title: String, systemImage: String,
+                                               @ViewBuilder destination: () -> Destination) -> some View {
+        NavigationLink(destination: destination()) {
+            HStack {
+                Label(title, systemImage: systemImage)
+                    .font(SMKFont.body(15, weight: .bold))
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12))
+                    .foregroundStyle(SMKColor.inkMuted)
+                    .accessibilityHidden(true)
+            }
+            .foregroundStyle(SMKColor.ink)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: 關於
+    private var appVersion: String {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        return "v\(version)（\(build)）"
+    }
+
+    private var aboutCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("省錢屁孩日記").font(SMKFont.body(15, weight: .bold))
+                Spacer()
+                Text(appVersion).font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+            }
+            Text("記帳、購物車與設定只存在這支手機；商品與價格每小時由本站同步。")
+                .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+            Text("購買按鈕會開啟酷澎分潤連結。")
+                .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+        }
+        .padding(14).hardCard()
+    }
+}
+
+// MARK: - 常見問題（離線內容,跟 App 實際行為一致）
+struct FAQView: View {
+    private let items: [(question: String, answer: String)] = [
+        ("記帳資料存在哪裡？",
+         "全部只存在這支手機裡，不會上傳到任何伺服器。刪除 App 會一併移除所有本機資料。"),
+        ("降價通知怎麼運作？",
+         "購物車裡和逛過的商品會自動追蹤，降價就發本機通知，不用設定目標價。商品頁也可以單獨開「價格變動提醒」，開了之後那個商品有漲跌都會通知。不想要通知的話，設定的「通知」區可以整個關掉。"),
+        ("為什麼「購買」會跳到酷澎？",
+         "App 裡的商品和價格來自酷澎，每小時同步一次，實際售價與庫存以酷澎頁面為準。購買連結是分潤連結，不會影響你的購買價格。"),
+        ("動畫回顧在哪裡？",
+         "在「記帳」分頁的週／月／年統計卡，有紀錄的期間下方會出現「動畫回顧」。播放中可以把單段分享成圖片，或把整段回顧輸出成影片。"),
+        ("雲端同步什麼時候開放？",
+         "即將開放。開始同步前會再跟你確認，不會自動上傳任何資料。"),
+        ("手機載具小工具安全嗎？",
+         "載具條碼只存在手機裡，由你手動開啟才會顯示在桌面小工具。看得到你手機主畫面的人也看得到條碼，不用時可以先移除小工具。"),
+    ]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(item.question).font(SMKFont.body(15, weight: .bold))
+                        Text(item.answer).font(SMKFont.body(14)).foregroundStyle(SMKColor.inkMuted)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14).hardCard()
+                }
+            }
+            .foregroundStyle(SMKColor.ink)
+            .padding(16).padding(.bottom, 32)
+        }
+        .background(SMKColor.paper.ignoresSafeArea())
+        .navigationTitle("常見問題").navigationBarTitleDisplayMode(.inline)
+        .catalogShortcuts()
     }
 }
