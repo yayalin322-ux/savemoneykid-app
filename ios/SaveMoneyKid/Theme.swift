@@ -17,15 +17,30 @@ extension Color {
     }
 }
 
+extension UIColor {
+    convenience init(hex: UInt, alpha: Double = 1.0) {
+        self.init(red: CGFloat((hex >> 16) & 0xFF) / 255,
+                  green: CGFloat((hex >> 8) & 0xFF) / 255,
+                  blue: CGFloat(hex & 0xFF) / 255,
+                  alpha: alpha)
+    }
+    static func adaptive(light: UInt, dark: UInt) -> UIColor {
+        UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: dark) : UIColor(hex: light) }
+    }
+}
+
 enum SMKColor {
-    static let paper      = Color(hex: 0xFFFAF0) // --bg-paper
-    static let card       = Color(hex: 0xFFFEF9) // --bg-card
-    static let muted      = Color(hex: 0xF4EBDD) // --bg-muted
-    static let ink        = Color(hex: 0x463A32) // --ink
-    static let inkMuted   = Color(hex: 0x75685F) // --ink-muted
+    // 跟系統深色／淺色模式切換；黃色主強調兩模式相同。
+    static let paper      = Color(uiColor: .adaptive(light: 0xFFFAF0, dark: 0x241C16)) // --bg-paper
+    static let card       = Color(uiColor: .adaptive(light: 0xFFFEF9, dark: 0x2E251D)) // --bg-card
+    static let muted      = Color(uiColor: .adaptive(light: 0xF4EBDD, dark: 0x352A21)) // --bg-muted
+    static let ink        = Color(uiColor: .adaptive(light: 0x463A32, dark: 0xF2E9DF)) // --ink
+    static let inkMuted   = Color(uiColor: .adaptive(light: 0x75685F, dark: 0xB4A494)) // --ink-muted
     static let yellow     = Color(hex: 0xF5CD52) // --accent-yellow
-    static let coral      = Color(hex: 0x8F3E39) // --accent-coral
-    static let peach      = Color(hex: 0xFBE4DC) // --accent-peach
+    static let coral      = Color(uiColor: .adaptive(light: 0x8F3E39, dark: 0xE2907F)) // --accent-coral
+    static let peach      = Color(uiColor: .adaptive(light: 0xFBE4DC, dark: 0x3C2A23)) // --accent-peach
+    /// 硬式投影：淺色用墨色，深色用純黑。
+    static let shadow     = Color(uiColor: .adaptive(light: 0x463A32, dark: 0x000000))
 }
 
 enum SMKFont {
@@ -58,7 +73,7 @@ struct HardCard: ViewModifier {
             )
             .background(
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(SMKColor.ink)
+                    .fill(SMKColor.shadow)
                     .offset(x: 3, y: 4)
             )
     }
@@ -89,7 +104,7 @@ struct HardButtonStyle: ButtonStyle {
             )
             .background(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(SMKColor.ink)
+                    .fill(SMKColor.shadow)
                     .offset(x: configuration.isPressed ? 0 : 3,
                             y: configuration.isPressed ? 0 : 4)
             )

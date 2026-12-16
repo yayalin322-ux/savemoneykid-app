@@ -12,7 +12,7 @@ struct ProductDetailView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 if catalog.showProductImages, let imageURL = product.imageURL {
-                    CachedProductImage(url: imageURL, iconSize: 42)
+                    CachedProductImage(url: imageURL, iconSize: 42, maxPixel: 400)
                         .scaledToFit()
                         .frame(maxWidth: .infinity).frame(minHeight: 128, maxHeight: 220)
                         .padding(10).hardCard().accessibilityHidden(true)
@@ -95,11 +95,12 @@ struct RecommendedProductsView: View {
     init(product: Product? = nil) { self.product = product }
 
     @EnvironmentObject private var catalog: CatalogStore
+    @State private var candidates: [Product] = []
 
-    private var candidates: [Product] {
-        guard let product else { return catalog.products }
+    private func reloadCandidates() {
+        guard let product else { candidates = catalog.products; return }
         let others = catalog.products.filter { $0.id != product.id }
-        return others.filter { $0.category == product.category } +
+        candidates = others.filter { $0.category == product.category } +
             others.filter { $0.category != product.category }
     }
 
@@ -113,6 +114,9 @@ struct RecommendedProductsView: View {
                     NavigationLink(value: item) { ProductTile(product: item) }.buttonStyle(.plain)
                 }
             }
+            EmptyView()
+                .onAppear { reloadCandidates() }
+                .onChange(of: catalog.products) { _, _ in reloadCandidates() }
             if visibleCount < candidates.count {
                 // A separate identity ensures each new end-of-page sentinel can trigger.
                 Button("載入更多推薦") { loadMore(after: visibleCount) }

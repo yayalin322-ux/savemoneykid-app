@@ -14,6 +14,7 @@ struct CarrierView: View {
     @State private var photoChoice: PhotosPickerItem?
     @State private var hasPhoto = false
     @State private var widgetStyle: CarrierWidgetStyle = .photo
+    @State private var photoData: Data?
     private var carrier: String? { CarrierCode.normalize(saved) }
 
     var body: some View {
@@ -30,6 +31,9 @@ struct CarrierView: View {
                 }
                 widgetCard
                 styleCard
+                if carrier != nil, CarrierCode.widgetAvailable {
+                    previewCard
+                }
                 if let problem { Text(problem).font(SMKFont.body(14)).foregroundStyle(SMKColor.coral) }
             }
             .foregroundStyle(SMKColor.ink).padding(16).padding(.bottom, 28)
@@ -37,7 +41,8 @@ struct CarrierView: View {
         .background(SMKColor.paper.ignoresSafeArea())
         .onAppear {
             widgetShowing = CarrierCode.widgetPayload() != nil
-            hasPhoto = CarrierCode.widgetPhoto() != nil
+            photoData = CarrierCode.widgetPhoto()
+            hasPhoto = photoData != nil
             widgetStyle = CarrierCode.widgetStyle()
         }
         .onChange(of: photoChoice?.itemIdentifier) { _, _ in
@@ -128,6 +133,31 @@ struct CarrierView: View {
         }
     }
 
+    // 與桌面小工具同一個版面元件：在 App 裡先看過會顯示的樣子
+    private var previewCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("小工具預覽").font(SMKFont.heading(17))
+            if let carrier {
+                widgetPreview(payload: carrier, small: false)
+                widgetPreview(payload: carrier, small: true)
+                Text("這裡顯示的樣子就是桌面小工具的樣子；照片沒出現的話，請重新選一次照片。")
+                    .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+            }
+        }
+        .padding(14).hardCard()
+    }
+
+    private func widgetPreview(payload: String, small: Bool) -> some View {
+        CarrierWidgetContentView(payload: payload, photo: photoData, style: widgetStyle, small: small)
+            .padding(11)
+            .frame(maxWidth: small ? 155 : .infinity)
+            .frame(height: 158)
+            .background(CarrierWidgetColors.background(widgetStyle, dark: false))
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .stroke(SMKColor.ink, lineWidth: 1.5))
+    }
+
     private func chooseStyle(_ style: CarrierWidgetStyle) {
         do {
             try CarrierCode.setWidgetStyle(style)
@@ -156,6 +186,7 @@ struct CarrierView: View {
             }
             guard !Task.isCancelled, photoChoice?.itemIdentifier == item.itemIdentifier else { return }
             try CarrierCode.setWidgetPhoto(jpeg)
+            photoData = jpeg
             hasPhoto = true
             problem = nil
             photoChoice = nil
@@ -171,6 +202,7 @@ struct CarrierView: View {
         photoChoice = nil
         do {
             try CarrierCode.setWidgetPhoto(nil)
+            photoData = nil
             hasPhoto = false
             problem = nil
             WidgetCenter.shared.reloadTimelines(ofKind: CarrierCode.widgetKind)

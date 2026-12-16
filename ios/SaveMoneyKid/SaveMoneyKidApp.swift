@@ -54,7 +54,6 @@ struct SaveMoneyKidApp: App {
                 await catalog.loadIfNeeded()
                 await events.loadIfNeeded()
             }
-            .environment(\.colorScheme, .light) // 網站風格以亮色紙底為主
             .onOpenURL { url in
                 router.handle(url)
             }

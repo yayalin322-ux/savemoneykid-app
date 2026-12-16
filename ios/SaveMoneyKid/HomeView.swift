@@ -193,9 +193,11 @@ struct DealsView: View {
         var id: String { rawValue }
     }
 
-    private var availableCategories: [String] {
+    @State private var availableCategories: [String] = []
+
+    private func reloadCategories() {
         let counts = catalog.products.reduce(into: [String: Int]()) { $0[$1.category, default: 0] += 1 }
-        return counts.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
+        availableCategories = counts.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
             .prefix(12).map(\.key)
     }
 
@@ -273,6 +275,12 @@ struct DealsView: View {
             .catalogShortcuts()
             .catalogDestinations()
             .navigationDestination(for: DealTopic.self) { DealTopicView(topic: $0) }
+        }
+        .onAppear { reloadCategories() }
+        .onChange(of: catalog.products) { _, _ in reloadCategories() }
+        // 滑動前先背景載入最前面商品的縮圖
+        .task(id: catalog.products.count) {
+            ImageCache.shared.prefetch(catalog.products.prefix(36).compactMap(\.imageURL))
         }
         .sheet(isPresented: $showFilters) {
             DealFilters(initialCategory: category, initialSort: sort, categories: availableCategories,

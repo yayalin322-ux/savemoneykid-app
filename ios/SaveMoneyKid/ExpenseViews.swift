@@ -1,6 +1,7 @@
 import SwiftUI
 import Charts
 import UIKit
+import AudioToolbox
 
 extension View {
     /// 點空白處收起鍵盤（不干擾按鈕點擊）。
@@ -427,6 +428,7 @@ struct SwipeExpenseCard: View {
             amount = ""
             amountFocused = false
             UINotificationFeedbackGenerator().notificationOccurred(.success)
+            AudioServicesPlaySystemSound(SystemSoundID(1013)) // 系統叮聲
         } else {
             hint = "沒有存成功，請再試一次。"
         }
