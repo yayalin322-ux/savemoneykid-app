@@ -88,6 +88,8 @@ struct SettingsView: View {
                     Text(error).font(SMKFont.caption()).foregroundStyle(SMKColor.coral)
                 }
             }
+            Divider()
+            supportRow("申請刪除帳號", systemImage: "person.crop.circle.badge.minus", route: .accountDeletion)
         }
         .padding(14).hardCard()
     }

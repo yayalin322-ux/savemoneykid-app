@@ -35,6 +35,8 @@
 		89B801688334D34752B96D78 /* AppLock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DB22B635F1662867EC935FC /* AppLock.swift */; };
 		F770071C7AA4B95A29EC8F9D /* AppPasscodePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = B50BF38F9F85D1E330916148 /* AppPasscodePolicy.swift */; };
 		487E7E9B348C0252C8ED1CBF /* AppPasscodeStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70B336BF0F2B77F83FBC8182 /* AppPasscodeStorage.swift */; };
+		D6C7092AE82377EFA4FDC4B3 /* AccountDeletionPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A126C919A2D3B1C0AD5DE27E /* AccountDeletionPresentation.swift */; };
+		6393F5590D7FE6A58C55B1C5 /* AccountDeletionEntryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 603156E8E3BE373E40ECBE56 /* AccountDeletionEntryView.swift */; };
 		60EBF57817D6B2908C7AB28A /* SaveMoneyKidWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D8AA4C17A70FCB834323E7B /* SaveMoneyKidWidget.swift */; };
 		C1CBC30DC779251F679FCAD4 /* ../SaveMoneyKid/CarrierCode.swift in Sources */ = {isa = PBXBuildFile; fileRef = D348B9D575371AC872110C0C /* ../SaveMoneyKid/CarrierCode.swift */; };
 		93AE8AB03F1F4525CCD44791 /* SaveMoneyKidWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = C1786EF94D3C5327AE89784E /* SaveMoneyKidWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -94,6 +96,8 @@
 		1DB22B635F1662867EC935FC /* AppLock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLock.swift; sourceTree = "<group>"; };
 		B50BF38F9F85D1E330916148 /* AppPasscodePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPasscodePolicy.swift; sourceTree = "<group>"; };
 		70B336BF0F2B77F83FBC8182 /* AppPasscodeStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPasscodeStorage.swift; sourceTree = "<group>"; };
+		A126C919A2D3B1C0AD5DE27E /* AccountDeletionPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountDeletionPresentation.swift; sourceTree = "<group>"; };
+		603156E8E3BE373E40ECBE56 /* AccountDeletionEntryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountDeletionEntryView.swift; sourceTree = "<group>"; };
 		5D8AA4C17A70FCB834323E7B /* SaveMoneyKidWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaveMoneyKidWidget.swift; sourceTree = "<group>"; };
 		D348B9D575371AC872110C0C /* ../SaveMoneyKid/CarrierCode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../SaveMoneyKid/CarrierCode.swift; sourceTree = "<group>"; };
 		6FB7379FCFB460EA3C9528A7 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -161,6 +165,8 @@
 				1DB22B635F1662867EC935FC /* AppLock.swift */,
 				B50BF38F9F85D1E330916148 /* AppPasscodePolicy.swift */,
 				70B336BF0F2B77F83FBC8182 /* AppPasscodeStorage.swift */,
+				A126C919A2D3B1C0AD5DE27E /* AccountDeletionPresentation.swift */,
+				603156E8E3BE373E40ECBE56 /* AccountDeletionEntryView.swift */,
 				6FB7379FCFB460EA3C9528A7 /* Info.plist */,
 			);
 			path = SaveMoneyKid;
@@ -353,6 +359,8 @@
 				89B801688334D34752B96D78 /* AppLock.swift in Sources */,
 				F770071C7AA4B95A29EC8F9D /* AppPasscodePolicy.swift in Sources */,
 				487E7E9B348C0252C8ED1CBF /* AppPasscodeStorage.swift in Sources */,
+				D6C7092AE82377EFA4FDC4B3 /* AccountDeletionPresentation.swift in Sources */,
+				6393F5590D7FE6A58C55B1C5 /* AccountDeletionEntryView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
