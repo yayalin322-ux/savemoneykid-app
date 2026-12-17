@@ -233,6 +233,21 @@ final class MemberContractTests: XCTestCase {
     }
 
     @MainActor
+    func testReauthIsRecognizedWithoutRefreshingOrReplayingPost() async throws {
+        var calls = 0
+        let client = MemberAccountContract(session: { self.a }) { request, _ in
+            XCTAssertEqual(request.method, .post)
+            calls += 1
+            return self.response(#"{"error":"reauth_required"}"#, status: 403)
+        }
+        do {
+            _ = try await client.requestDeletion(for: a)
+            XCTFail("Expected a screen-level reauth requirement")
+        } catch MemberAccountError.deletionReauthRequired {}
+        XCTAssertEqual(calls, 1)
+    }
+
+    @MainActor
     func testDeletionRejectsUnknownCompletionAndDoesNotRetryAuthError() async throws {
         var calls = 0
         let client = MemberAccountContract(session: { self.a }) { request, _ in

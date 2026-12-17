@@ -90,7 +90,7 @@ struct MemberDeletionSnapshot: Equatable {
 
 enum MemberAccountError: Error, Equatable {
     case sessionChanged, busy, invalidResponse, httpStatus(Int), profileConflict(MemberProfileSnapshot)
-    case deletionChanged(MemberDeletionSnapshot?)
+    case deletionChanged(MemberDeletionSnapshot?), deletionReauthRequired
 }
 
 @MainActor
@@ -153,13 +153,23 @@ final class MemberAccountContract {
 
     // nil means no pending request, never proof that an account was deleted.
     func getDeletion(for expected: Session) async throws -> MemberDeletionSnapshot? {
-        try await deletion(.get, expected: expected)
+        let result = try await send(.get, deletionPath, expected: expected)
+        try requireSuccess(result)
+        return try deletionSnapshot(decode(DeletionWire.self, result.body), expected: expected)
     }
 
     func requestDeletion(for expected: Session) async throws -> MemberDeletionSnapshot {
         struct Confirmation: Encodable { let confirm = true }
         let body = try JSONEncoder().encode(Confirmation())
-        guard let pending = try await deletion(.post, body: body, expected: expected) else {
+        let result = try await send(.post, deletionPath, body: body, expected: expected)
+        if result.status == 403 {
+            struct Reauth: Decodable { let error: String }
+            if (try? decode(Reauth.self, result.body))?.error == "reauth_required" {
+                throw MemberAccountError.deletionReauthRequired
+            }
+        }
+        try requireSuccess(result)
+        guard let pending = try deletionSnapshot(decode(DeletionWire.self, result.body), expected: expected) else {
             throw MemberAccountError.invalidResponse
         }
         return pending
@@ -224,13 +234,6 @@ final class MemberAccountContract {
         let requestId: String?
         let requestedAt: String?
         let scheduledFor: String?
-    }
-
-    private func deletion(_ method: Request.Method, body: Data? = nil,
-                          expected: Session) async throws -> MemberDeletionSnapshot? {
-        let result = try await send(method, deletionPath, body: body, expected: expected)
-        try requireSuccess(result)
-        return try deletionSnapshot(decode(DeletionWire.self, result.body), expected: expected)
     }
 
     private func deletionSnapshot(_ wire: DeletionWire, expected: Session) throws -> MemberDeletionSnapshot? {
