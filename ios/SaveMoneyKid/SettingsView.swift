@@ -1,8 +1,9 @@
 import SwiftUI
 import AuthenticationServices
 
-// MARK: - 設定:分區為 帳號 / 通知 / 外觀與動畫 / 記帳 / 首頁與偏好 / 聯絡支持 / 關於;問答答案隨時可改
+// MARK: - 設定明細：共用既有控制和本機儲存，每個分類獨立進入
 struct SettingsView: View {
+    let area: SettingsArea
     @Binding var prefs: UserPreferences
     @AppStorage("smk.onboardingDone") private var onboardingDone = true
     @AppStorage(AppearanceMode.storageKey) private var appearanceRaw = AppearanceMode.system.rawValue
@@ -12,47 +13,31 @@ struct SettingsView: View {
     @State private var showAppPasscodeSetup = false
 
     var body: some View {
-        ZStack {
-            SMKColor.paper.ignoresSafeArea()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    Text("設定")
-                        .font(SMKFont.title(26))
-                        .foregroundStyle(SMKColor.ink)
-
-                    section("帳號") { accountCard }
-                    section("通知") { notificationsCard }
-                    section("外觀與動畫") { appearanceCard }
-                    section("隱私") { appLockCard }
-                    section("記帳") { expenseCard }
-                    section("首頁與偏好") {
-                        VStack(alignment: .leading, spacing: 14) {
-                            goalCard
-                            categoryCard
-                            budgetCard
-                            browseCard
-                            resetButton
-                        }
-                    }
-                    section("聯絡支持") { supportCard }
-                    section("關於") { aboutCard }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                switch area {
+                case .account: accountCard
+                case .appearance: appearanceCard
+                case .privacy: appLockCard
+                case .ledger:
+                    expenseCard
+                    budgetCard
+                case .notifications: notificationsCard
+                case .recommendations:
+                    goalCard
+                    categoryCard
+                    browseCard
+                    resetButton
+                case .data: dataCard
+                case .support:
+                    supportCard
+                    aboutCard
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .padding(.bottom, 32)
             }
+            .padding(16).padding(.bottom, 16)
         }
-    }
-
-    /// 分區標題 + 內容,讓設定分群更清楚。
-    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(SMKFont.heading(15))
-                .foregroundStyle(SMKColor.inkMuted)
-                .padding(.leading, 4)
-            content()
-        }
+        .foregroundStyle(SMKColor.ink)
+        .background(SMKColor.paper.ignoresSafeArea())
     }
 
     // MARK: 帳號
@@ -122,7 +107,7 @@ struct SettingsView: View {
             ))
             .font(SMKFont.body(15, weight: .bold))
             .tint(SMKColor.coral)
-            Text("時間照你平常用 App 的活躍時段自動推估。")
+            Text("提醒時間在這支手機上依本機活躍時段推估，不會把使用紀錄傳到後台。")
                 .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
         }
         .padding(16).hardCard()
@@ -325,15 +310,25 @@ struct SettingsView: View {
     // MARK: 聯絡支持
     // 用 value 型 NavigationLink(跟上一層設定選單同一種寫法,該處已驗證可推頁);
     // 舊的 destination 型加 .buttonStyle(.plain) 在 ScrollView 裡實機不觸發導覽。
+    private var dataCard: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label("這支手機上的資料", systemImage: "externaldrive")
+                .font(SMKFont.heading(16)).padding(.bottom, 5)
+            Text("記帳、購物車與 App 設定目前存於這支手機，不會同步到網站。App 用來安排提醒的活躍時段不上傳。")
+                .font(SMKFont.caption(13)).foregroundStyle(SMKColor.inkMuted).padding(.bottom, 8)
+            Divider()
+            supportRow("隱私權政策", systemImage: "hand.raised", route: .privacy)
+            Divider()
+            supportRow("服務條款", systemImage: "doc.text", route: .terms)
+        }
+        .padding(14).hardCard()
+    }
+
     private var supportCard: some View {
         VStack(alignment: .leading, spacing: 4) {
             supportRow("問題回報", systemImage: "exclamationmark.bubble", route: .feedback)
             Divider()
             supportRow("常見問題", systemImage: "questionmark.bubble", route: .faq)
-            Divider()
-            supportRow("隱私權政策", systemImage: "hand.raised", route: .privacy)
-            Divider()
-            supportRow("服務條款", systemImage: "doc.text", route: .terms)
         }
         .padding(14).hardCard()
     }

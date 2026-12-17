@@ -10,7 +10,10 @@ struct RootView: View {
     @State private var toolsPath = NavigationPath()
 
     enum Tab: Hashable { case home, deals, ledger, settings }
-    enum Tool: Hashable { case carrier, preferences, privacy, terms, feedback, faq, memberProfile, accountDeletion }
+    enum Tool: Hashable {
+        case carrier, privacy, terms, feedback, faq, memberProfile, accountDeletion
+        case settings(SettingsArea)
+    }
 
     var body: some View {
         TabView(selection: $selection) {
@@ -43,12 +46,28 @@ struct RootView: View {
     private var tools: some View {
         NavigationStack(path: $toolsPath) {
             ScrollView {
-                VStack(spacing: 14) {
-                    NavigationLink(value: Tool.carrier) { toolLabel("手機載具", icon: "barcode") }
-                    NavigationLink(value: Tool.preferences) { toolLabel("偏好設定", icon: "slider.horizontal.3") }
-                    NavigationLink(value: Tool.privacy) { toolLabel("隱私權政策", icon: "doc.text") }
-                    NavigationLink(value: Tool.terms) { toolLabel("服務條款", icon: "doc.plaintext") }
-                }.buttonStyle(.plain).padding(16)
+                VStack(alignment: .leading, spacing: 18) {
+                    settingsGroup("個人", SettingsArea.personal)
+                    settingsGroup("App 使用", SettingsArea.everyday)
+                    VStack(alignment: .leading, spacing: 9) {
+                        settingsHeading("資料與工具")
+                        VStack(spacing: 0) {
+                            ForEach(SettingsArea.resources) { area in
+                                if area != SettingsArea.resources.first { Divider().padding(.leading, 54) }
+                                settingsLink(area)
+                                if area == .data {
+                                    Divider().padding(.leading, 54)
+                                    NavigationLink(value: Tool.carrier) {
+                                        toolLabel("手機載具", detail: "條碼與小工具", icon: "barcode")
+                                    }
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 12).hardCard()
+                    }
+                }
+                .buttonStyle(.plain)
+                .padding(16).padding(.bottom, 24)
             }
             .background(SMKColor.paper.ignoresSafeArea())
             .navigationTitle("設定").navigationBarTitleDisplayMode(.inline)
@@ -57,7 +76,7 @@ struct RootView: View {
             .navigationDestination(for: Tool.self) { tool in
                 switch tool {
                 case .carrier: CarrierView().navigationTitle("手機載具").navigationBarTitleDisplayMode(.inline).catalogShortcuts()
-                case .preferences: SettingsView(prefs: $prefs).navigationTitle("偏好設定").navigationBarTitleDisplayMode(.inline).catalogShortcuts()
+                case .settings(let area): SettingsView(area: area, prefs: $prefs).navigationTitle(area.title).navigationBarTitleDisplayMode(.inline).catalogShortcuts()
                 case .accountDeletion: memberDeletionDestination.navigationTitle("刪除帳號").navigationBarTitleDisplayMode(.inline)
                 case .memberProfile: memberProfileDestination.navigationTitle("基本資料").navigationBarTitleDisplayMode(.inline)
                 case .privacy: LegalDocumentView(title: "隱私權政策", text: LegalText.privacy)
@@ -90,15 +109,49 @@ struct RootView: View {
         }
     }
 
-    private func toolLabel(_ title: String, icon: String) -> some View {
-        HStack {
-            Label(title, systemImage: icon).font(SMKFont.heading(17))
-            Spacer()
-            Image(systemName: "chevron.right")
+    private func settingsGroup(_ title: String, _ areas: [SettingsArea]) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            settingsHeading(title)
+            VStack(spacing: 0) {
+                ForEach(areas) { area in
+                    if area != areas.first { Divider().padding(.leading, 54) }
+                    settingsLink(area)
+                }
+            }
+            .padding(.horizontal, 12).hardCard()
+        }
+    }
+
+    private func settingsHeading(_ title: String) -> some View {
+        Text(title).font(SMKFont.heading(15)).foregroundStyle(SMKColor.inkMuted)
+            .padding(.leading, 4).accessibilityAddTraits(.isHeader)
+    }
+
+    private func settingsLink(_ area: SettingsArea) -> some View {
+        NavigationLink(value: Tool.settings(area)) { toolLabel(area.title, detail: area.detail, icon: area.icon) }
+    }
+
+    private func toolLabel(_ title: String, detail: String, icon: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon).font(SMKFont.body(15, weight: .semibold))
+                .frame(width: 36, height: 36)
+                .background(SMKColor.peach, in: Circle())
+                .overlay(Circle().strokeBorder(SMKColor.ink, lineWidth: 1.5))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(SMKFont.heading(16))
+                Text(detail).font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+            }
+            Spacer(minLength: 6)
+            Image(systemName: "chevron.right").font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+                .accessibilityHidden(true)
         }
         .foregroundStyle(SMKColor.ink)
-        .padding(14).frame(minHeight: 52).hardCard()
+        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
     }
+
 }
 
 struct DashboardView: View {
