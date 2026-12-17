@@ -114,6 +114,28 @@ final class AuthManager: ObservableObject {
         return token
     }
 
+    #if DEBUG
+    func runMemberDeviceClaimsCheck(identity: MemberScreenIdentity) async throws -> MemberDeviceClaims {
+        var random = [UInt8](repeating: 0, count: 32)
+        let generated = random.withUnsafeMutableBytes { bytes in
+            SecRandomCopyBytes(kSecRandomDefault, bytes.count, bytes.baseAddress!)
+        }
+        guard generated == errSecSuccess,
+              let clientID = Bundle.main.object(forInfoDictionaryKey: "GIDClientID") as? String else {
+            throw MemberNativeWire.Failure.unavailable
+        }
+        let nonce = Data(random).base64EncodedString().replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        let started = Date.now
+        let proof = try await interactiveMemberGoogleProof(nonce: nonce, identity: identity)
+        guard let outcome = MemberDeviceClaims.inspect(proof, expectedAudience: Self.memberServerClientID,
+                expectedParty: clientID, nonce: nonce, started: started, now: .now) else {
+            throw MemberNativeWire.Failure.invalidProof
+        }
+        return outcome
+    }
+    #endif
+
     // MARK: Apple
 
     /// SignInWithAppleButton 的授權結果交給這裡處理。

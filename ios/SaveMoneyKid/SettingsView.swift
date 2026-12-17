@@ -68,6 +68,10 @@ struct SettingsView: View {
                     .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
                 if profile.provider == "google", !profile.sub.isEmpty {
                     supportRow("基本資料", systemImage: "person.text.rectangle", route: .memberProfile)
+                    #if DEBUG
+                    Divider()
+                    MemberDeviceClaimsView().id(auth.identityGeneration)
+                    #endif
                 }
                 Button("登出") { auth.signOut() }
                     .frame(minHeight: 44)

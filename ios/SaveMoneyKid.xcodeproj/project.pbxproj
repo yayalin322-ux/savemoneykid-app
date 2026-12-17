@@ -41,6 +41,8 @@
 		6393F5590D7FE6A58C55B1C5 /* AccountDeletionEntryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 603156E8E3BE373E40ECBE56 /* AccountDeletionEntryView.swift */; };
 		8103629447A25C309BD0D481 /* MemberAccountContract.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7BE4CD8B3C6C402B4162028 /* MemberAccountContract.swift */; };
 		90C6C011C920D41E2E825ADB /* MemberNativeWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62D8F9680F8B956216F7E2B9 /* MemberNativeWire.swift */; };
+		36CA4BEE820A3C049C735D0D /* MemberDeviceClaims.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19758BAA6E2343F5F84E39A0 /* MemberDeviceClaims.swift */; };
+		0204924A5C2631FBF68572AA /* MemberDeviceClaimsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8795762A47DDA57A112FC682 /* MemberDeviceClaimsView.swift */; };
 		3FD75FD4A7B915BBA8914A0C /* MemberNativeCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DB40CA2BEC3EE8E869654B7 /* MemberNativeCoordinator.swift */; };
 		C8E2B9E935589232B770D86D /* MemberScreenAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = DABE77DA641973700609FEF7 /* MemberScreenAccess.swift */; };
 		A8E6ED9EF404F821B2376192 /* ConnectedMemberProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A64BC344875EAFE74385277 /* ConnectedMemberProfileView.swift */; };
@@ -110,6 +112,8 @@
 		603156E8E3BE373E40ECBE56 /* AccountDeletionEntryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountDeletionEntryView.swift; sourceTree = "<group>"; };
 		C7BE4CD8B3C6C402B4162028 /* MemberAccountContract.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemberAccountContract.swift; sourceTree = "<group>"; };
 		62D8F9680F8B956216F7E2B9 /* MemberNativeWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemberNativeWire.swift; sourceTree = "<group>"; };
+		19758BAA6E2343F5F84E39A0 /* MemberDeviceClaims.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemberDeviceClaims.swift; sourceTree = "<group>"; };
+		8795762A47DDA57A112FC682 /* MemberDeviceClaimsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemberDeviceClaimsView.swift; sourceTree = "<group>"; };
 		9DB40CA2BEC3EE8E869654B7 /* MemberNativeCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemberNativeCoordinator.swift; sourceTree = "<group>"; };
 		DABE77DA641973700609FEF7 /* MemberScreenAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemberScreenAccess.swift; sourceTree = "<group>"; };
 		4A64BC344875EAFE74385277 /* ConnectedMemberProfileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectedMemberProfileView.swift; sourceTree = "<group>"; };
@@ -187,6 +191,8 @@
 				603156E8E3BE373E40ECBE56 /* AccountDeletionEntryView.swift */,
 				C7BE4CD8B3C6C402B4162028 /* MemberAccountContract.swift */,
 				62D8F9680F8B956216F7E2B9 /* MemberNativeWire.swift */,
+				19758BAA6E2343F5F84E39A0 /* MemberDeviceClaims.swift */,
+				8795762A47DDA57A112FC682 /* MemberDeviceClaimsView.swift */,
 				9DB40CA2BEC3EE8E869654B7 /* MemberNativeCoordinator.swift */,
 				DABE77DA641973700609FEF7 /* MemberScreenAccess.swift */,
 				4A64BC344875EAFE74385277 /* ConnectedMemberProfileView.swift */,
@@ -370,6 +376,8 @@
 				6393F5590D7FE6A58C55B1C5 /* AccountDeletionEntryView.swift in Sources */,
 				8103629447A25C309BD0D481 /* MemberAccountContract.swift in Sources */,
 				90C6C011C920D41E2E825ADB /* MemberNativeWire.swift in Sources */,
+				36CA4BEE820A3C049C735D0D /* MemberDeviceClaims.swift in Sources */,
+				0204924A5C2631FBF68572AA /* MemberDeviceClaimsView.swift in Sources */,
 				3FD75FD4A7B915BBA8914A0C /* MemberNativeCoordinator.swift in Sources */,
 				C8E2B9E935589232B770D86D /* MemberScreenAccess.swift in Sources */,
 				A8E6ED9EF404F821B2376192 /* ConnectedMemberProfileView.swift in Sources */,
