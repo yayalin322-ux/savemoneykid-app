@@ -45,7 +45,7 @@ final class MemberContractTests: XCTestCase {
         edit.draft.gender = "mock"
         let client = MemberAccountContract(session: { self.a }) { _, _ in
             calls += 1
-            return self.response(#"{"error":"revision_conflict","latest":{"version":1,"revision":2,"profile":{"gender":null,"birthDate":null,"occupation":"server"}}}"#, status: 409)
+            return self.response(#"{"error":"revision_conflict","latest":{"version":1,"revision":2,"profile":{"gender":null,"birthDate":null,"occupation":"student"}}}"#, status: 409)
         }
         do {
             _ = try await client.putProfile(for: a, revision: 0, profile: edit.draft)
@@ -55,7 +55,7 @@ final class MemberContractTests: XCTestCase {
         XCTAssertEqual(edit.draft.gender, "mock")
         var replace = edit
         replace.useServerVersion()
-        XCTAssertEqual(replace.draft.occupation, "server")
+        XCTAssertEqual(replace.draft.occupation, "student")
         edit.keepDraftAfterReview()
         XCTAssertEqual(edit.revisionForSave, 2)
         XCTAssertEqual(edit.draft.gender, "mock")
@@ -78,6 +78,65 @@ final class MemberContractTests: XCTestCase {
             _ = try await client.getProfile(for: a)
             XCTFail("Incomplete success must fail")
         } catch MemberAccountError.invalidResponse {}
+    }
+
+    @MainActor
+    func testLegacyReviewFlagOnGetPutAndConflictAndExplicitClearBody() async throws {
+        var requests: [MemberAccountContract.Request] = []
+        let legacy = #"{"version":1,"revision":1,"occupationNeedsReview":true,"profile":{"gender":null,"birthDate":null,"occupation":null}}"#
+        let client = MemberAccountContract(session: { self.a }) { request, _ in
+            requests.append(request)
+            switch requests.count {
+            case 1: return self.response(legacy)
+            case 2: return self.response(legacy.replacingOccurrences(of: "\"revision\":1", with: "\"revision\":2"))
+            case 3:
+                return self.response("{\"error\":\"revision_conflict\",\"latest\":\(legacy.replacingOccurrences(of: "\"revision\":1", with: "\"revision\":2"))}", status: 409)
+            default: return self.response(self.empty.replacingOccurrences(of: "\"revision\":0", with: "\"revision\":3"))
+            }
+        }
+        let initial = try await client.getProfile(for: a)
+        XCTAssertTrue(initial.occupationNeedsReview)
+        XCTAssertNil(initial.profile.occupation)
+        let normal = try await client.putProfile(for: a, revision: 1, profile: initial.profile)
+        XCTAssertTrue(normal.occupationNeedsReview)
+        XCTAssertNil(try object(requests[1].body)["clearLegacyOccupation"])
+        do {
+            _ = try await client.putProfile(for: a, revision: 1, profile: initial.profile, clearLegacyOccupation: true)
+            XCTFail("Expected revision conflict")
+        } catch MemberAccountError.profileConflict(let latest) {
+            XCTAssertTrue(latest.occupationNeedsReview)
+            XCTAssertNil(latest.profile.occupation)
+        }
+        XCTAssertEqual(try object(requests[2].body)["clearLegacyOccupation"] as? Bool, true)
+        XCTAssertEqual(requests.count, 3) // Never auto-retry the clearing intent after conflict.
+        let cleared = try await client.putProfile(for: a, revision: 2, profile: normal.profile, clearLegacyOccupation: true)
+        let body = try object(requests[3].body)
+        XCTAssertEqual(body["clearLegacyOccupation"] as? Bool, true)
+        XCTAssertTrue((body["profile"] as? NSDictionary)?["occupation"] is NSNull)
+        XCTAssertNil(body["occupationNeedsReview"])
+        XCTAssertFalse(cleared.occupationNeedsReview)
+    }
+
+    @MainActor
+    func testReplacementSendsCodeAndDoesNotCombineWithExplicitClear() async throws {
+        var calls = 0
+        let replaced = MemberProfileDraft(occupation: MemberOccupation.designMedia.rawValue)
+        let client = MemberAccountContract(session: { self.a }) { request, _ in
+            calls += 1
+            let body = try self.object(request.body)
+            XCTAssertEqual((body["profile"] as? NSDictionary)?["occupation"] as? String, "design_media")
+            XCTAssertNil(body["clearLegacyOccupation"])
+            XCTAssertNil(body["occupationNeedsReview"])
+            return .init(status: 200, body: try JSONEncoder().encode(MemberProfileSnapshot(revision: 1, profile: replaced)))
+        }
+        do {
+            _ = try await client.putProfile(for: a, revision: 0, profile: replaced, clearLegacyOccupation: true)
+            XCTFail("Cannot clear old occupation and set a new value in the same request")
+        } catch MemberProfileDraft.Validation.occupation {}
+        XCTAssertEqual(calls, 0)
+        let result = try await client.putProfile(for: a, revision: 0, profile: replaced)
+        XCTAssertEqual(calls, 1)
+        XCTAssertEqual(result.profile.occupationChoice, .designMedia)
     }
 
     @MainActor

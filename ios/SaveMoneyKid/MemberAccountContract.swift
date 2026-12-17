@@ -4,15 +4,38 @@ import Foundation
 struct MemberProfileSnapshot: Codable, Equatable {
     let version: Int
     let revision: Int
+    let occupationNeedsReview: Bool
     private let fields: Fields
     var profile: MemberProfileDraft { fields.value }
 
-    private enum CodingKeys: String, CodingKey { case version, revision, fields = "profile" }
+    private enum CodingKeys: String, CodingKey {
+        case version, revision, fields = "profile", occupationNeedsReview
+    }
 
-    init(revision: Int, profile: MemberProfileDraft) {
+    init(revision: Int, profile: MemberProfileDraft, occupationNeedsReview: Bool = false) {
         version = 1
         self.revision = revision
+        self.occupationNeedsReview = occupationNeedsReview
         fields = Fields(value: profile)
+    }
+
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        version = try box.decode(Int.self, forKey: .version)
+        revision = try box.decode(Int.self, forKey: .revision)
+        fields = try box.decode(Fields.self, forKey: .fields)
+        occupationNeedsReview = try box.decodeIfPresent(Bool.self, forKey: .occupationNeedsReview) ?? false
+    }
+
+    func encodeUpdate(clearLegacyOccupation: Bool) throws -> Data {
+        struct Update: Encodable {
+            let version: Int
+            let revision: Int
+            let profile: Fields
+            let clearLegacyOccupation: Bool?
+        }
+        return try JSONEncoder().encode(Update(version: version, revision: revision,
+            profile: fields, clearLegacyOccupation: clearLegacyOccupation ? true : nil))
     }
 
     private struct Fields: Codable, Equatable {
@@ -106,10 +129,13 @@ final class MemberAccountContract {
         return try profileSnapshot(result.body)
     }
 
-    func putProfile(for expected: Session, revision: Int, profile: MemberProfileDraft) async throws -> MemberProfileSnapshot {
+    func putProfile(for expected: Session, revision: Int, profile: MemberProfileDraft,
+                    clearLegacyOccupation: Bool = false) async throws -> MemberProfileSnapshot {
         guard revision >= 0, revision < Int.max else { throw MemberAccountError.invalidResponse }
         try profile.validate(now: now())
-        let body = try JSONEncoder().encode(MemberProfileSnapshot(revision: revision, profile: profile))
+        guard !clearLegacyOccupation || profile.occupation == nil else { throw MemberProfileDraft.Validation.occupation }
+        let body = try MemberProfileSnapshot(revision: revision, profile: profile)
+            .encodeUpdate(clearLegacyOccupation: clearLegacyOccupation)
         let result = try await send(.put, profilePath, body: body, expected: expected)
         if result.status == 409 {
             struct Conflict: Decodable { let error: String; let latest: MemberProfileSnapshot }
@@ -182,7 +208,10 @@ final class MemberAccountContract {
     }
 
     private func validated(_ snapshot: MemberProfileSnapshot) throws -> MemberProfileSnapshot {
-        guard snapshot.version == 1, snapshot.revision >= 0 else { throw MemberAccountError.invalidResponse }
+        guard snapshot.version == 1, snapshot.revision >= 0,
+              !snapshot.occupationNeedsReview || snapshot.profile.occupation == nil else {
+            throw MemberAccountError.invalidResponse
+        }
         do { try snapshot.profile.validate(now: now()) }
         catch { throw MemberAccountError.invalidResponse }
         return snapshot

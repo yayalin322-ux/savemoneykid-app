@@ -1,5 +1,58 @@
 import Foundation
 
+/// Stable Website/App wire values. Keep declaration order aligned with the website picker.
+enum MemberOccupation: String, CaseIterable, Identifiable {
+    case student
+    case techEngineering = "tech_engineering"
+    case manufacturing
+    case financeInsurance = "finance_insurance"
+    case educationResearch = "education_research"
+    case healthcareCare = "healthcare_care"
+    case publicSafety = "public_safety"
+    case adminHR = "admin_hr"
+    case salesMarketing = "sales_marketing"
+    case retailServices = "retail_services"
+    case foodHospitality = "food_hospitality"
+    case designMedia = "design_media"
+    case construction
+    case logisticsTransport = "logistics_transport"
+    case agriculture
+    case freelance
+    case selfEmployed = "self_employed"
+    case householdCare = "household_care"
+    case jobSeeking = "job_seeking"
+    case retired
+    case other
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .student: "學生"
+        case .techEngineering: "資訊科技／工程"
+        case .manufacturing: "製造／技術"
+        case .financeInsurance: "金融／保險"
+        case .educationResearch: "教育／研究"
+        case .healthcareCare: "醫療／照護"
+        case .publicSafety: "公務／軍警消"
+        case .adminHR: "行政／人資"
+        case .salesMarketing: "業務／行銷"
+        case .retailServices: "零售／服務"
+        case .foodHospitality: "餐飲／旅宿"
+        case .designMedia: "設計／媒體"
+        case .construction: "建築／營造"
+        case .logisticsTransport: "物流／運輸"
+        case .agriculture: "農林漁牧"
+        case .freelance: "自由工作者"
+        case .selfEmployed: "自營／創業"
+        case .householdCare: "家務／家庭照顧"
+        case .jobSeeking: "待業／求職中"
+        case .retired: "退休"
+        case .other: "其他"
+        }
+    }
+}
+
 /// Local-only preview. This shape is not a production profile API contract.
 struct MemberProfileDraft: Codable, Equatable {
     var gender: String? = nil
@@ -14,18 +67,29 @@ struct MemberProfileDraft: Codable, Equatable {
         return value
     }
 
-    static func normalized(gender: String, birthDate: String?, occupation: String, now: Date = .now) throws -> Self {
+    var occupationChoice: MemberOccupation? { occupation.flatMap(MemberOccupation.init(rawValue:)) }
+    var occupationNeedsReview: Bool { occupation != nil && occupationChoice == nil }
+
+    static func normalized(gender: String, birthDate: String?, occupation: MemberOccupation?, now: Date = .now) throws -> Self {
         let gender = gender.trimmingCharacters(in: .whitespacesAndNewlines)
-        let occupation = occupation.trimmingCharacters(in: .whitespacesAndNewlines)
         let draft = Self(gender: gender.isEmpty ? nil : gender, birthDate: birthDate,
-                         occupation: occupation.isEmpty ? nil : occupation)
+                         occupation: occupation?.rawValue)
         try draft.validate(now: now)
         return draft
     }
 
+    /// Keep the old local string out of the picker and never silently overwrite it with nil.
+    /// This is local storage only: a draft with an old value cannot pass wire validation.
+    func preservingLocalOccupation(from original: Self, clearLegacy: Bool) -> Self {
+        guard occupation == nil, original.occupationNeedsReview, !clearLegacy else { return self }
+        var copy = self
+        copy.occupation = original.occupation
+        return copy
+    }
+
     func validate(now: Date = .now) throws {
         if let gender, !Self.isSingleLine(gender, max: 32) { throw Validation.gender }
-        if let occupation, !Self.isSingleLine(occupation, max: 64) { throw Validation.occupation }
+        guard !occupationNeedsReview else { throw Validation.occupation }
         if let birthDate, Self.date(for: birthDate, now: now) == nil { throw Validation.birthDate }
     }
 
