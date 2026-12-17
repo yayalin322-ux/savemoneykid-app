@@ -176,7 +176,7 @@ struct SettingsView: View {
             }
             .tint(SMKColor.coral)
             .disabled(appLock.gate.attempt != nil)
-            Text("開啟任一鎖定方式後，每次從背景回來都會上鎖。小工具不會一起上鎖。")
+            Text("離開 App 超過 15 分鐘再回來，才需要解鎖。完全關掉再開也會上鎖；小工具不受影響。")
                 .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
             Divider()
             Label("自訂 App 密碼", systemImage: "number").font(SMKFont.body(15, weight: .bold))

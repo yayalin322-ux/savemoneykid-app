@@ -11,6 +11,7 @@ final class AppLockController: ObservableObject {
     @Published private(set) var passcodeEnabled: Bool
     @Published private(set) var message: String?
     private let defaults: UserDefaults
+    private let clock = ContinuousClock()
     private var prompt: LAContext?
 
     init(defaults: UserDefaults = .standard) {
@@ -22,11 +23,13 @@ final class AppLockController: ObservableObject {
     }
 
     func backgrounded() {
-        gate.lockForBackground()
+        gate.enterBackground(at: clock.now)
         prompt?.invalidate()
         prompt = nil
         message = nil
     }
+
+    func foregrounded() { gate.enterForeground(at: clock.now) }
 
     func clearMessage() { message = nil }
 
@@ -277,10 +280,12 @@ struct AppPasscodeEntry: View {
 struct AppSwitchPrivacyCover: UIViewRepresentable {
     var enabled: Bool
     var didEnterBackground: @MainActor () -> Void
+    var didEnterForeground: @MainActor () -> Void
 
     func makeUIView(context: Context) -> PrivacyAnchor { PrivacyAnchor() }
     func updateUIView(_ anchor: PrivacyAnchor, context: Context) {
         anchor.didEnterBackground = didEnterBackground
+        anchor.didEnterForeground = didEnterForeground
         anchor.setEnabled(enabled)
     }
     static func dismantleUIView(_ anchor: PrivacyAnchor, coordinator: ()) { anchor.removeCover() }
@@ -290,6 +295,7 @@ struct AppSwitchPrivacyCover: UIViewRepresentable {
         private var enabled = false
         private weak var cover: UIView?
         var didEnterBackground: (@MainActor () -> Void)?
+        var didEnterForeground: (@MainActor () -> Void)?
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -332,6 +338,7 @@ struct AppSwitchPrivacyCover: UIViewRepresentable {
 
         @objc private func didActivate(_ notification: Notification) {
             guard let scene = notification.object as? UIWindowScene, scene === window?.windowScene else { return }
+            didEnterForeground?()
             // Let the SwiftUI foreground update paint the lock screen before uncovering.
             DispatchQueue.main.async { [weak self, weak scene] in
                 guard scene?.activationState == .foregroundActive else { return }
