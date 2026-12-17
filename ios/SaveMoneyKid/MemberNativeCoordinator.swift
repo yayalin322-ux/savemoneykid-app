@@ -21,13 +21,14 @@ final class MemberNativeCoordinator {
     // Set in a reviewed staging-only revision after the exact HTTPS origin is handed over.
     private static let approvedStagingOrigin: String? = nil
     private let wire: MemberNativeWire
+    private let gate: MemberStagingGate
     private unowned let auth: AuthManager
     private var current: Live?
     private var verifying = false
     private var epoch = UUID()
 
-    private init(wire: MemberNativeWire, auth: AuthManager) {
-        self.wire = wire; self.auth = auth
+    private init(wire: MemberNativeWire, auth: AuthManager, gate: MemberStagingGate) {
+        self.wire = wire; self.auth = auth; self.gate = gate
         MemberNativeCredentialVault.clear()
     }
 
@@ -45,13 +46,20 @@ final class MemberNativeCoordinator {
         config.urlCache = nil
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         let urlSession = URLSession(configuration: config, delegate: MemberNoRedirect(), delegateQueue: nil)
-        guard let wire = MemberNativeWire(origin: origin, send: { request in
+        let originPort = origin.port ?? 443
+        let gate = MemberStagingGate()
+        guard let wire = MemberNativeWire(origin: origin, send: { original in
+            guard let destination = original.url, destination.scheme == "https", destination.host?.lowercased() == host,
+                  (destination.port ?? 443) == originPort, destination.path.hasPrefix("/api/account/"),
+                  let access = await gate.snapshot() else { throw MemberNativeWire.Failure.disabled }
+            var request = original
+            request.setValue(access, forHTTPHeaderField: MemberStagingGate.header)
             let (body, response) = try await urlSession.data(for: request)
             guard let http = response as? HTTPURLResponse, http.url == request.url,
                   !(300..<400).contains(http.statusCode), body.count < 1_048_576 else { throw MemberNativeWire.Failure.invalidResponse }
             return .init(status: http.statusCode, body: body)
         }) else { return nil }
-        return Self(wire: wire, auth: auth)
+        return Self(wire: wire, auth: auth, gate: gate)
         #else
         return nil
         #endif
@@ -67,7 +75,7 @@ final class MemberNativeCoordinator {
             // allowing stale successes to render. Pages translate the stale epoch to sign-in.
             return result
         }
-        return MemberScreenAccess(contract: contract, acquire: { [weak self] identity in
+        return MemberScreenAccess(contract: contract, stagingGate: gate, acquire: { [weak self] identity in
             guard let self, let binding = self.usable(), binding.identity == identity else {
                 throw MemberNativeWire.Failure.credentialsRequired
             }

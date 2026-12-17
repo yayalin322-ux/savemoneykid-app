@@ -71,6 +71,10 @@ struct SettingsView: View {
                     #if DEBUG
                     Divider()
                     MemberDeviceClaimsView().id(auth.identityGeneration)
+                    if let gate = memberScreenAccess?.stagingGate {
+                        Divider()
+                        MemberStagingGateView(gate: gate)
+                    }
                     #endif
                 }
                 Button("登出") { auth.signOut() }
