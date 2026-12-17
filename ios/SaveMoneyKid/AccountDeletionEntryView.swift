@@ -7,6 +7,8 @@ struct AccountDeletionEntryView: View {
         let refresh: () async throws -> AccountDeletionStatus
         let request: () async throws -> AccountDeletionStatus
         let cancel: () async throws -> AccountDeletionStatus
+        let login: () async throws -> Void
+        let reauthenticate: () async throws -> Void
     }
 
     @State private var status: AccountDeletionStatus
@@ -14,9 +16,11 @@ struct AccountDeletionEntryView: View {
     @State private var needsRefresh = false
     @State private var sending = false
     @State private var error: String?
+    @State private var verification: Verification?
     private let actions: Actions?
 
     private enum Action { case request, cancel }
+    private enum Verification { case signIn, recent }
 
     init(status: AccountDeletionStatus = .unavailable, actions: Actions? = nil) {
         _status = State(initialValue: status)
@@ -37,7 +41,12 @@ struct AccountDeletionEntryView: View {
                 statusCard
                 if let error { Text(error).font(SMKFont.caption(13)).foregroundStyle(SMKColor.coral) }
                 if sending { ProgressView("處理中…") }
-                if needsRefresh, actions != nil {
+                if let verification, actions != nil {
+                    Button(verification == .recent ? "重新驗證 Google 帳號" : "驗證會員登入") {
+                        Task { await verify(verification) }
+                    }.buttonStyle(HardButtonStyle()).disabled(sending)
+                }
+                if needsRefresh, verification == nil, actions != nil {
                     Button("重新查看申請狀態") { Task { await refresh() } }
                         .buttonStyle(HardButtonStyle(fill: SMKColor.card, isEnabled: !sending)).disabled(sending)
                 }
@@ -57,6 +66,12 @@ struct AccountDeletionEntryView: View {
     private var statusCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             switch status {
+            case .loading:
+                Text("正在查看申請狀態").font(SMKFont.heading(16))
+            case .expiryUnconfirmed:
+                Text("取消期限已過").font(SMKFont.heading(16))
+                Text("目前查不到處理結果。這不代表帳號已刪除。")
+                    .font(SMKFont.caption(13)).foregroundStyle(SMKColor.inkMuted)
             case .unavailable:
                 Label("App 目前還不能送出", systemImage: "clock").font(SMKFont.heading(16))
                 Text("等 App 接通網站會員服務，就能在這裡提出申請、查看期限或取消。此畫面沒有送出任何申請。")
@@ -95,12 +110,20 @@ struct AccountDeletionEntryView: View {
         .padding(16).hardCard()
     }
 
+    private func taipeiDeadline(_ deadline: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_TW")
+        formatter.timeZone = MemberProfileDraft.taipeiCalendar.timeZone
+        formatter.dateFormat = "yyyy/MM/dd HH:mm"
+        return formatter.string(from: deadline)
+    }
+
     private func refresh() async {
         guard let actions, !sending else { return }
         needsRefresh = true; sending = true; error = nil
         defer { sending = false }
-        do { status = try await actions.refresh(); needsRefresh = false }
-        catch { error = "暫時查不到會員服務的狀態，請稍後重試。" }
+        do { status = try await actions.refresh(); needsRefresh = false; verification = nil }
+        catch { handle(error, afterMutation: false) }
     }
 
     private func execute(_ action: Action) async {
@@ -114,9 +137,46 @@ struct AccountDeletionEntryView: View {
             case .request: status = try await actions.request()
             case .cancel: status = try await actions.cancel()
             }
-        } catch {
+        } catch MemberAccountError.deletionReauthRequired {
+            verification = .recent
+            error = "提出申請前要用同一個 Google 帳號重新驗證。驗證後請再確認是否送出。"
             needsRefresh = true
-            error = "未能確認結果。請先重新查看會員服務狀態，不要重複送出。"
+        } catch MemberConnectedDeletionChange.status(let latest) {
+            status = latest
+            error = "申請已在其他地方變更。這次沒有取消任何申請，請先查看目前的狀態。"
+            needsRefresh = true
+        } catch { handle(error, afterMutation: true) }
+    }
+
+    private func verify(_ kind: Verification) async {
+        guard let actions, !sending else { return }
+        sending = true; error = nil
+        do {
+            if kind == .recent { try await actions.reauthenticate() }
+            else { try await actions.login() }
+            verification = nil
+            sending = false
+            await refresh() // A new confirmation, never a replay of the original POST.
+        } catch {
+            sending = false
+            if case MemberNativeWire.Failure.changedAccount = error {
+                self.error = "請選原本的 Google 帳號。沒有變更刪除申請。"
+            } else {
+                verification = nil
+                handle(error, afterMutation: false)
+            }
+        }
+    }
+
+    private func handle(_ failure: Error, afterMutation: Bool) {
+        needsRefresh = true
+        switch failure {
+        case MemberNativeWire.Failure.credentialsRequired, MemberAccountError.sessionChanged:
+            verification = .signIn
+            error = "會員驗證已失效。請用原本的 Google 帳號登入後查看狀態。"
+        default:
+            error = afterMutation ? "未能確認結果。請先重新查看會員服務狀態，不要重複送出。"
+                                  : "暫時查不到會員服務的狀態，請稍後重試。"
         }
     }
 }

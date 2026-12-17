@@ -6,6 +6,7 @@ struct SettingsView: View {
     @Binding var prefs: UserPreferences
     @AppStorage("smk.onboardingDone") private var onboardingDone = true
     @AppStorage(AppearanceMode.storageKey) private var appearanceRaw = AppearanceMode.system.rawValue
+    @Environment(\.memberScreenAccess) private var memberScreenAccess
     @EnvironmentObject private var auth: AuthManager
     @EnvironmentObject private var appLock: AppLockController
     @State private var showAppPasscodeSetup = false
@@ -61,7 +62,9 @@ struct SettingsView: View {
                 Label(profile.name.isEmpty ? profile.email : "\(profile.name)（\(profile.email)）",
                       systemImage: "person.crop.circle.fill")
                     .font(SMKFont.body(15, weight: .bold))
-                Text("記帳、購物車、設定和推薦的雲端同步即將開放；同步開始前會再跟你確認。")
+                Text(memberScreenAccess == nil
+                     ? "App 的基本資料目前只存這支手機。記帳、購物車、推薦偏好和使用習慣不會上傳到會員服務。"
+                     : "只有你選填的基本資料會在 App 與網站同步。記帳、購物車、推薦偏好和使用習慣不會上傳到會員服務。")
                     .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
                 if profile.provider == "google", !profile.sub.isEmpty {
                     supportRow("基本資料", systemImage: "person.text.rectangle", route: .memberProfile)
@@ -85,7 +88,7 @@ struct SettingsView: View {
                 .signInWithAppleButtonStyle(.whiteOutline)
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                Text("登入後，記帳、購物車和設定可以跟著帳號同步（即將開放）。")
+                Text("不登入也能使用記帳和購物車。Google 登入可使用會員基本資料與帳號管理。")
                     .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
                 if let error = auth.lastError {
                     Text(error).font(SMKFont.caption()).foregroundStyle(SMKColor.coral)

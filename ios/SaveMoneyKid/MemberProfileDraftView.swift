@@ -2,7 +2,7 @@ import SwiftUI
 import CryptoKit
 
 /// A draft belongs to one Google subject on this device. No cookies, access tokens or network requests.
-private enum MemberProfileDraftStore {
+enum MemberProfileDraftStore {
     private static func location(subject: String) throws -> URL {
         let digest = SHA256.hash(data: Data("google:\(subject)".utf8))
         let key = digest.map { String(format: "%02x", $0) }.joined()

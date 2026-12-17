@@ -57,6 +57,48 @@ struct MemberProfileSnapshot: Codable, Equatable {
     }
 }
 
+/// Pure merge rules: importing an old phone draft fills only blank server fields, then the
+/// person's explicit Save writes against the server revision. An old local free-text occupation
+/// is never copied. A server occupation awaiting review counts as occupied, even if redacted.
+struct MemberProfileMerge {
+    enum Field: String, CaseIterable, Hashable { case gender, birthDate, occupation }
+
+    static func importMissing(from phone: MemberProfileDraft, into snapshot: MemberProfileSnapshot) -> MemberProfileDraft {
+        MemberProfileDraft(gender: snapshot.profile.gender ?? phone.gender,
+                           birthDate: snapshot.profile.birthDate ?? phone.birthDate,
+                           occupation: snapshot.profile.occupation ??
+                                (snapshot.occupationNeedsReview ? nil : phone.occupationChoice?.rawValue))
+    }
+
+    struct Conflict {
+        let latest: MemberProfileSnapshot
+        let keepingEdits: MemberProfileDraft
+        let keepingServerOnConflicts: MemberProfileDraft
+        let overlapping: Set<Field>
+    }
+
+    static func reconcile(base: MemberProfileSnapshot, draft: MemberProfileDraft,
+                          latest: MemberProfileSnapshot) -> Conflict {
+        var overlaps = Set<Field>()
+        var edits = latest.profile
+        var server = latest.profile
+        func reconcileField(_ field: Field, _ key: WritableKeyPath<MemberProfileDraft, String?>) {
+            let old = base.profile[keyPath: key]
+            let current = latest.profile[keyPath: key]
+            let desired = draft[keyPath: key]
+            guard old != desired else { return }
+            let reviewChanged = field == .occupation && base.occupationNeedsReview != latest.occupationNeedsReview
+            edits[keyPath: key] = desired
+            if (current != old || reviewChanged) && desired != current { overlaps.insert(field) }
+            else { server[keyPath: key] = desired }
+        }
+        reconcileField(.gender, \.gender)
+        reconcileField(.birthDate, \.birthDate)
+        reconcileField(.occupation, \.occupation)
+        return Conflict(latest: latest, keepingEdits: edits, keepingServerOnConflicts: server, overlapping: overlaps)
+    }
+}
+
 // Holds an edit against the revision it was based on. A conflict never triggers a retry.
 struct MemberProfileEdit {
     private(set) var base: MemberProfileSnapshot
@@ -68,14 +110,16 @@ struct MemberProfileEdit {
     mutating func recordConflict(_ latest: MemberProfileSnapshot) { conflict = latest }
     mutating func useServerVersion() {
         guard let conflict else { return }
-        self = Self(conflict)
+        let change = MemberProfileMerge.reconcile(base: base, draft: draft, latest: conflict)
+        self = Self(change.latest)
+        draft = change.keepingServerOnConflicts
     }
-    // Call only after the user reviews both versions and explicitly keeps their draft.
-    // A later save still uses optimistic concurrency. This action sends nothing.
+    // Call only after the user reviews both versions. This action sends nothing.
     mutating func keepDraftAfterReview() {
         guard let conflict else { return }
-        base = conflict
-        self.conflict = nil
+        let change = MemberProfileMerge.reconcile(base: base, draft: draft, latest: conflict)
+        self = Self(change.latest)
+        draft = change.keepingEdits
     }
 }
 

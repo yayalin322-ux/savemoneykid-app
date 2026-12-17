@@ -9,6 +9,7 @@ import AuthenticationServices
 @MainActor
 final class AuthManager: ObservableObject {
     static let shared = AuthManager()
+    private static let memberServerClientID = "873057574293-k0vjuf7etvvukuqurbpndkee5c3hp0hb.apps.googleusercontent.com"
 
     struct Profile: Codable, Equatable {
         /// "google" 或 "apple"。
@@ -19,6 +20,7 @@ final class AuthManager: ObservableObject {
     }
 
     @Published private(set) var profile: Profile?
+    @Published private(set) var identityGeneration = UUID()
     @Published private(set) var busy = false
     @Published var lastError: String?
     private let profileKey = "smk.accountProfile.v1"
@@ -31,6 +33,7 @@ final class AuthManager: ObservableObject {
     }
 
     private func saveProfile(_ value: Profile) {
+        if profile?.provider != value.provider || profile?.sub != value.sub { identityGeneration = UUID() }
         profile = value
         if let data = try? JSONEncoder().encode(value) {
             UserDefaults.standard.set(data, forKey: profileKey)
@@ -42,11 +45,14 @@ final class AuthManager: ObservableObject {
 
     /// App 啟動時還原登入狀態。
     func restore() async {
-        guard GIDSignIn.sharedInstance.hasPreviousSignIn() else { return }
+        guard let expected = profile, expected.provider == "google", !expected.sub.isEmpty,
+              GIDSignIn.sharedInstance.hasPreviousSignIn() else { return }
+        let generation = identityGeneration
         do {
             let user = try await GIDSignIn.sharedInstance.restorePreviousSignIn().user
+            guard generation == identityGeneration, user.userID == expected.sub else { return }
             if let token = user.idToken?.tokenString { GoogleTokenVault.save(token) }
-        } catch { /* 還原失敗就保持登出 */ }
+        } catch { /* Do not reuse a cached token if Google auth fails. */ }
     }
 
     func signInWithGoogle() async {
@@ -64,6 +70,48 @@ final class AuthManager: ObservableObject {
         } catch {
             lastError = "Google 沒有登入成功，請再試一次。"
         }
+    }
+
+    /// Member challenge proof is never read from cache, restored, or refreshed. Do not promote
+    /// a different chosen Google account to the App identity or exchange its proof.
+    func interactiveMemberGoogleProof(nonce: String, identity: MemberScreenIdentity) async throws -> String {
+        guard memberScreenIdentity == identity, !nonce.isEmpty, !busy,
+              let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+                  .first(where: { $0.activationState == .foregroundActive }),
+              var presenter = scene.windows.first(where: \.isKeyWindow)?.rootViewController else {
+            throw MemberNativeWire.Failure.credentialsRequired
+        }
+        while let presented = presenter.presentedViewController, !presented.isBeingDismissed { presenter = presented }
+        busy = true
+        defer { busy = false }
+        let shared = GIDSignIn.sharedInstance
+        let prior = shared.configuration
+        guard let client = Bundle.main.object(forInfoDictionaryKey: "GIDClientID") as? String else {
+            throw MemberNativeWire.Failure.disabled
+        }
+        // Scoped to the native challenge only. Do not alter the existing Google/feedback
+        // project configuration. Feedback compatibility still needs real-device verification.
+        shared.configuration = GIDConfiguration(clientID: client, serverClientID: Self.memberServerClientID)
+        defer { shared.configuration = prior }
+        let result: GIDSignInResult = try await withCheckedThrowingContinuation { continuation in
+            shared.signIn(withPresenting: presenter, hint: profile?.email,
+                                            additionalScopes: nil, nonce: nonce) { result, error in
+                if let error { continuation.resume(throwing: error) }
+                else if let result { continuation.resume(returning: result) }
+                else { continuation.resume(throwing: MemberNativeWire.Failure.invalidProof) }
+            }
+        }
+        try Task.checkCancellation()
+        guard memberScreenIdentity == identity else { throw MemberNativeWire.Failure.changedAccount }
+        guard result.user.userID == identity.subject else {
+            // SDK interactive login can replace its saved user. Do not leave a mismatched
+            // Google credential available to existing features while the App account is unchanged.
+            GIDSignIn.sharedInstance.signOut()
+            GoogleTokenVault.clear()
+            throw MemberNativeWire.Failure.changedAccount
+        }
+        guard let token = result.user.idToken?.tokenString else { throw MemberNativeWire.Failure.invalidProof }
+        return token
     }
 
     // MARK: Apple
@@ -110,6 +158,7 @@ final class AuthManager: ObservableObject {
 
     func signOut() {
         if profile?.provider == "google" { GIDSignIn.sharedInstance.signOut() }
+        identityGeneration = UUID()
         profile = nil
         UserDefaults.standard.removeObject(forKey: profileKey)
         GoogleTokenVault.clear()

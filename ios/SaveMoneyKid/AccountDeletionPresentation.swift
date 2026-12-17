@@ -3,6 +3,8 @@ import Foundation
 /// App presentation only. No API paths or client-side deletion scheduler.
 enum AccountDeletionStatus: Equatable {
     case unavailable
+    case loading
+    case expiryUnconfirmed
     case signedOut
     case eligible
     case pending(cancelBy: Date)

@@ -15,6 +15,7 @@ struct SaveMoneyKidApp: App {
     @StateObject private var router = DeepLinkRouter.shared
     @StateObject private var auth = AuthManager.shared
     @StateObject private var appLock = AppLockController()
+    @State private var memberNative = MemberNativeCoordinator.staging(auth: AuthManager.shared)
     @State private var showCarrierDuringOnboarding = false
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("smk.dropNotifAsked") private var dropNotifAsked = false
@@ -83,12 +84,14 @@ struct SaveMoneyKidApp: App {
             .environmentObject(priceAlerts)
             .environmentObject(events)
             .environmentObject(auth)
+            .environment(\.memberScreenAccess, memberNative?.screenAccess)
             .environmentObject(appLock)
             .task {
                 await catalog.loadIfNeeded()
                 await events.loadIfNeeded()
                 await auth.restore()
             }
+            .onChange(of: auth.identityGeneration) { _, _ in memberNative?.identityDidChange() }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background { appLock.backgrounded() }
                 guard phase == .active else { return }
