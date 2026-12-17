@@ -67,6 +67,7 @@ struct MemberDeletionSnapshot: Equatable {
 
 enum MemberAccountError: Error, Equatable {
     case sessionChanged, busy, invalidResponse, httpStatus(Int), profileConflict(MemberProfileSnapshot)
+    case deletionChanged(MemberDeletionSnapshot?)
 }
 
 @MainActor
@@ -141,7 +142,18 @@ final class MemberAccountContract {
     func cancelDeletion(for expected: Session, pending: MemberDeletionSnapshot) async throws {
         guard pending.session == expected else { throw MemberAccountError.sessionChanged }
         guard pending.canCancel(at: now()) else { throw MemberAccountError.invalidResponse }
-        guard try await deletion(.delete, expected: expected) == nil else {
+        struct Cancellation: Encodable { let requestId: String }
+        let body = try JSONEncoder().encode(Cancellation(requestId: pending.requestId))
+        let result = try await send(.delete, deletionPath, body: body, expected: expected)
+        if result.status == 409 {
+            struct Conflict: Decodable { let error: String; let latest: DeletionWire? }
+            if let conflict = try? decode(Conflict.self, result.body), conflict.error == "deletion_request_changed" {
+                guard let latest = conflict.latest else { throw MemberAccountError.invalidResponse }
+                throw MemberAccountError.deletionChanged(try deletionSnapshot(latest, expected: expected))
+            }
+        }
+        try requireSuccess(result)
+        guard try deletionSnapshot(decode(DeletionWire.self, result.body), expected: expected) == nil else {
             throw MemberAccountError.invalidResponse
         }
     }
@@ -176,19 +188,23 @@ final class MemberAccountContract {
         return snapshot
     }
 
+    private struct DeletionWire: Decodable {
+        enum Status: String, Decodable { case none, pending }
+        let version: Int
+        let status: Status
+        let requestId: String?
+        let requestedAt: String?
+        let scheduledFor: String?
+    }
+
     private func deletion(_ method: Request.Method, body: Data? = nil,
                           expected: Session) async throws -> MemberDeletionSnapshot? {
-        struct Wire: Decodable {
-            enum Status: String, Decodable { case none, pending }
-            let version: Int
-            let status: Status
-            let requestId: String?
-            let requestedAt: String?
-            let scheduledFor: String?
-        }
         let result = try await send(method, deletionPath, body: body, expected: expected)
         try requireSuccess(result)
-        let wire = try decode(Wire.self, result.body)
+        return try deletionSnapshot(decode(DeletionWire.self, result.body), expected: expected)
+    }
+
+    private func deletionSnapshot(_ wire: DeletionWire, expected: Session) throws -> MemberDeletionSnapshot? {
         guard wire.version == 1 else { throw MemberAccountError.invalidResponse }
         switch wire.status {
         case .none:

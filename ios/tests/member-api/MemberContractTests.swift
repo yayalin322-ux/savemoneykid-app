@@ -81,7 +81,7 @@ final class MemberContractTests: XCTestCase {
     }
 
     @MainActor
-    func testDeletionUsesServerDeadlineAndConfirmBodyOnly() async throws {
+    func testDeletionUsesServerDeadlineAndExactMutationBodies() async throws {
         var requests: [MemberAccountContract.Request] = []
         let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-17T00:00:00Z"))
         let client = MemberAccountContract(session: { self.a }, now: { now }) { request, _ in
@@ -101,7 +101,32 @@ final class MemberContractTests: XCTestCase {
         XCTAssertEqual(requests.map(\.path), Array(repeating: "/api/account/deletion", count: 4))
         XCTAssertEqual(try object(requests[1].body), ["confirm": true] as NSDictionary)
         XCTAssertNil(requests[0].body)
-        XCTAssertNil(requests[3].body)
+        XCTAssertEqual(try object(requests[3].body), ["requestId": "mock-delete"] as NSDictionary)
+    }
+
+    @MainActor
+    func testDeletionConflictReturnsLatestWithoutRetryingTheReplacement() async throws {
+        let now = Date(timeIntervalSince1970: 0)
+        let replacement = pending.replacingOccurrences(of: "mock-delete", with: "mock-replacement")
+        for current in [replacement, none] {
+            var mutations = 0
+            let client = MemberAccountContract(session: { self.a }, now: { now }) { request, _ in
+                if request.method == .get { return self.response(self.pending) }
+                XCTAssertEqual(request.method, .delete)
+                XCTAssertEqual(try self.object(request.body), ["requestId": "mock-delete"] as NSDictionary)
+                mutations += 1
+                return self.response("{\"error\":\"deletion_request_changed\",\"latest\":\(current)}", status: 409)
+            }
+            let initial = try await client.getDeletion(for: a)
+            let oldRequest = try XCTUnwrap(initial)
+            do {
+                try await client.cancelDeletion(for: a, pending: oldRequest)
+                XCTFail("A changed request is not cancellation success")
+            } catch MemberAccountError.deletionChanged(let latest) {
+                XCTAssertEqual(latest?.requestId, current == self.none ? nil : "mock-replacement")
+            }
+            XCTAssertEqual(mutations, 1)
+        }
     }
 
     @MainActor
