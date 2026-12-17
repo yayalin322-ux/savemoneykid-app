@@ -21,6 +21,27 @@ final class ReceiptQRTests: XCTestCase {
         }
     }
 
+    func testCameraRequiresOneValidPairFromOneFrame() throws {
+        let example = examples[1]
+        let left = ReceiptQR.FrameCode(payload: example.left, bounds: CGRect(x: 0.22, y: 0.4, width: 0.1, height: 0.1))
+        let right = ReceiptQR.FrameCode(payload: example.right, bounds: CGRect(x: 0.46, y: 0.41, width: 0.1, height: 0.1))
+        // Two separate frames, each containing one valid half, never combine.
+        XCTAssertThrowsError(try ReceiptQR.parseCapture([left]))
+        XCTAssertThrowsError(try ReceiptQR.parseCapture([right]))
+        XCTAssertThrowsError(try ReceiptQR.parseCapture([left, right, right]))
+        let reversed = ReceiptQR.FrameCode(payload: example.right, bounds: CGRect(x: 0.02, y: 0.4, width: 0.1, height: 0.1))
+        XCTAssertThrowsError(try ReceiptQR.parseCapture([left, reversed]))
+        let differentRow = ReceiptQR.FrameCode(payload: example.right, bounds: CGRect(x: 0.44, y: 0.68, width: 0.1, height: 0.1))
+        XCTAssertThrowsError(try ReceiptQR.parseCapture([left, differentRow]))
+        let combined = try ReceiptQR.parseCapture([right, left])
+        XCTAssertTrue(combined.itemsAreComplete)
+        XCTAssertEqual(combined.total, 340)
+        let truncated = ReceiptQR.FrameCode(payload: "**", bounds: right.bounds)
+        let partial = try ReceiptQR.parseCapture([left, truncated])
+        XCTAssertFalse(partial.itemsAreComplete)
+        XCTAssertNil(ReceiptPosting.amounts(for: partial, byItems: true))
+    }
+
     func testPartialQrCannotBecomeItemEntries() throws {
         let example = examples[1]
         let onlyLeft = try ReceiptQR.parse(left: example.left)

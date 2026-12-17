@@ -6,7 +6,27 @@ struct ReceiptQR: Equatable {
         let name: String
         let amount: Int
     }
-    enum ParseError: Error { case notDomesticInvoice }
+    enum ParseError: Error { case notDomesticInvoice, missingPair }
+
+    struct FrameCode {
+        let payload: String
+        let bounds: CGRect // Vision-normalized, origin bottom-left
+    }
+
+    /// Must be called with observations from one image only. Never merge two frames.
+    static func parseCapture(_ observations: [FrameCode]) throws -> Self {
+        let left = observations.filter { (try? parse(left: $0.payload)) != nil }
+        let right = observations.filter { isRight($0.payload) }
+        guard left.count == 1, right.count == 1, let first = left.first, let second = right.first else {
+            throw ParseError.missingPair
+        }
+        let a = first.bounds, b = second.bounds
+        let size = max(a.width, b.width, a.height, b.height)
+        guard size.isFinite, size > 0, a.midX < b.midX,
+              abs(a.midY - b.midY) <= size * 0.8,
+              b.midX - a.midX <= size * 4 else { throw ParseError.missingPair }
+        return try parse(left: first.payload, right: second.payload)
+    }
 
     let number: String
     let date: Date
@@ -20,7 +40,7 @@ struct ReceiptQR: Equatable {
     var ledgerKey: String { "\(number):\(Int(date.timeIntervalSince1970)):\(seller)" }
 
     // Camera frameworks deliver a Unicode string. Reject lossy replacement characters instead of
-    // fabricating an item name. Right has no invoice ID and must be selected from the same paper.
+    // fabricating an item name. Right has no invoice ID; capture both from the same paper.
     static func parse(left: String, right: String? = nil) throws -> Self {
         guard left.utf8.count <= 8192, right.map({ $0.utf8.count <= 8192 && isRight($0) }) ?? true,
               left.utf8.count >= 77 else { throw ParseError.notDomesticInvoice }

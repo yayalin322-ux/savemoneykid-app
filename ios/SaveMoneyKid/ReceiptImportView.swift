@@ -1,16 +1,16 @@
 import SwiftUI
 import AVFoundation
-import VisionKit
+import CoreMedia
 import Vision
 import PhotosUI
+import ImageIO
 
 @MainActor
 struct ReceiptImportView: View {
     @EnvironmentObject private var store: LocalStore
     @Environment(\.dismiss) private var dismiss
-    @State private var left: String?
-    @State private var right: String?
-    @State private var scanning: ScanSide?
+    private struct ScanSession: Identifiable { let id = UUID() }
+    @State private var scanning: ScanSession?
     @State private var photo: PhotosPickerItem?
     @State private var photoWork: UUID?
     @State private var cameraPending = false
@@ -21,15 +21,11 @@ struct ReceiptImportView: View {
     @State private var message: String?
     @State private var savedCount: Int?
 
-    private enum ScanSide: String, Identifiable { case left, right; var id: String { rawValue } }
-
     var body: some View {
         Form {
             Section("取得發票") {
-                Text("請用同一張紙本發票上的 QR Code，先掃左碼，再掃右碼。手機載具條碼不能用在這裡。")
-                Button(left == nil ? "掃左邊 QR Code" : "重新掃左邊 QR Code", systemImage: "qrcode.viewfinder") { openCamera(.left) }
-                Button(right == nil ? "掃右邊 QR Code" : "重新掃右邊 QR Code", systemImage: "qrcode.viewfinder") { openCamera(.right) }
-                    .disabled(left == nil)
+                Text("把同一張發票的左右兩個 QR Code 一起對準鏡頭。讀到兩個才會進入確認畫面。")
+                Button(receipt == nil ? "一次掃兩個 QR Code" : "重新掃描發票", systemImage: "qrcode.viewfinder") { openCamera() }
                 PhotosPicker(selection: $photo, matching: .images) {
                     Label("從相簿選一張發票", systemImage: "photo")
                 }
@@ -44,7 +40,7 @@ struct ReceiptImportView: View {
                     LabeledContent("日期", value: receipt.date.formatted(date: .abbreviated, time: .omitted))
                     LabeledContent("發票總額", value: "NT$\(receipt.total.formatted())")
                     if !receipt.itemsAreComplete {
-                        Text("讀到 \(receipt.items.count) / \(receipt.transactionCount) 項。品項不完整或加總和總額不同，先補掃同張右碼；仍不符時只能選整張總額。")
+                        Text("讀到 \(receipt.items.count) / \(receipt.transactionCount) 項。品項不完整或加總和總額不同，兩碼都已讀取，但只能選整張總額。")
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -88,24 +84,27 @@ struct ReceiptImportView: View {
         }
         .navigationTitle("掃描紙本發票")
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(item: $scanning) { side in
+        .sheet(item: $scanning) { token in
             VStack(spacing: 10) {
                 HStack {
-                    Text(side == .left ? "點一下發票左邊的 QR Code" : "點一下同一張發票右邊的 QR Code").font(.headline)
+                    Text("讓左右兩個 QR Code 同時入鏡").font(.headline)
                     Spacer()
                     Button("取消") { scanning = nil }
                 }
                 .padding(.horizontal)
                 ReceiptCamera { result in
+                    guard scanning?.id == token.id else { return }
                     scanning = nil
                     switch result {
-                    case .success(let raw): capture(raw, side: side)
+                    case .success(let parsed): show(parsed)
                     case .failure: message = "暫時無法使用相機，可以從相簿選發票。"
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 14))
                 .padding(.horizontal)
-                Text("只在這支手機讀取，不會上傳發票。").font(.footnote)
+                Text("請平放一張發票。兩個 QR Code 都讀到就會自動完成。")
+                    .font(.footnote).multilineTextAlignment(.center)
+                    .padding(.horizontal)
             }
             .padding(.vertical)
         }
@@ -120,16 +119,13 @@ struct ReceiptImportView: View {
                         if photoWork == id { message = "讀不到這張照片，或照片檔案太大。" }
                         return
                     }
-                    let payloads = try await Task.detached(priority: .userInitiated) {
-                        let request = VNDetectBarcodesRequest()
-                        request.symbologies = [.qr]
-                        try VNImageRequestHandler(data: data).perform([request])
-                        return (request.results ?? []).compactMap(\.payloadStringValue)
+                    let parsed = try await Task.detached(priority: .userInitiated) {
+                        try ReceiptFrameDecoder.decode(photo: data)
                     }.value
                     guard photoWork == id else { return }
-                    photoCaptured(payloads)
+                    show(parsed)
                 } catch {
-                    if photoWork == id { message = "讀不到照片的 QR Code，請重拍或使用相機掃描。" }
+                    if photoWork == id { message = "請選只有一張發票、左右兩個 QR 都清楚可見的照片。" }
                 }
             }
         }
@@ -143,11 +139,7 @@ struct ReceiptImportView: View {
         }
     }
 
-    private func openCamera(_ side: ScanSide) {
-        guard DataScannerViewController.isSupported else {
-            message = "這支裝置不支援即時掃描，可以從相簿選發票。"
-            return
-        }
+    private func openCamera() {
         cameraPending = true
         Task {
             defer { cameraPending = false }
@@ -162,47 +154,13 @@ struct ReceiptImportView: View {
                 message = "未開放相機權限，可以從相簿選發票，或到設定開啟相機。"
                 return
             }
-            guard DataScannerViewController.isAvailable else {
+            guard AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) != nil else {
                 message = "相機目前無法掃描，可以從相簿選發票。"
                 return
             }
             message = nil
-            scanning = side
+            scanning = ScanSession()
         }
-    }
-
-    private func capture(_ raw: String, side: ScanSide) {
-        switch side {
-        case .left:
-            guard let parsed = try? ReceiptQR.parse(left: raw) else {
-                message = "這不是支援的發票左碼。請掃國內紙本電子發票的左 QR Code。"
-                return
-            }
-            left = raw
-            right = nil
-            show(parsed)
-        case .right:
-            guard let left, ReceiptQR.isRight(raw), let parsed = try? ReceiptQR.parse(left: left, right: raw) else {
-                message = "讀不到右碼。請掃同一張紙本發票的右 QR Code。"
-                return
-            }
-            right = raw
-            show(parsed)
-        }
-    }
-
-    private func photoCaptured(_ codes: [String]) {
-        let unique = Set(codes)
-        let candidates = unique.filter { (try? ReceiptQR.parse(left: $0)) != nil }
-        let continuations = unique.filter { ReceiptQR.isRight($0) }
-        guard candidates.count == 1, continuations.count <= 1, let primary = candidates.first,
-              let parsed = try? ReceiptQR.parse(left: primary, right: continuations.first) else {
-            message = "請選只有一張國內紙本電子發票的照片，並讓左、右兩個 QR Code 清楚可見。"
-            return
-        }
-        left = primary
-        right = continuations.first
-        show(parsed)
     }
 
     private func show(_ parsed: ReceiptQR) {
@@ -255,57 +213,142 @@ struct ReceiptImportView: View {
     }
 
     private func reset() {
-        left = nil; right = nil; receipt = nil; draft = []; totalCategory = nil
+        receipt = nil; draft = []; totalCategory = nil
         byItems = false; message = nil; savedCount = nil
+    }
+}
+
+private enum ReceiptFrameDecoder {
+    static func decode(photo data: Data) throws -> ReceiptQR {
+        let source = CGImageSourceCreateWithData(data as CFData, nil)
+        let properties = source.flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [String: Any] }
+        let orientation = (properties?[kCGImagePropertyOrientation as String] as? UInt32)
+            .flatMap(CGImagePropertyOrientation.init(rawValue:)) ?? .up
+        return try decode(VNImageRequestHandler(data: data, orientation: orientation))
+    }
+
+    static func decode(frame: CMSampleBuffer, orientation: CGImagePropertyOrientation) throws -> ReceiptQR {
+        try decode(VNImageRequestHandler(cmSampleBuffer: frame, orientation: orientation))
+    }
+
+    private static func decode(_ handler: VNImageRequestHandler) throws -> ReceiptQR {
+        let request = VNDetectBarcodesRequest()
+        request.symbologies = [.qr]
+        try handler.perform([request])
+        let observations = (request.results ?? []).compactMap { observation in
+            observation.payloadStringValue.map { ReceiptQR.FrameCode(payload: $0, bounds: observation.boundingBox) }
+        }
+        return try ReceiptQR.parseCapture(observations)
     }
 }
 
 @MainActor
 private struct ReceiptCamera: UIViewControllerRepresentable {
-    let finish: (Result<String, Error>) -> Void
+    let finish: (Result<ReceiptQR, Error>) -> Void
 
-    func makeCoordinator() -> Coordinator { Coordinator(finish: finish) }
-
-    func makeUIViewController(context: Context) -> DataScannerViewController {
-        let scanner = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr])],
-            qualityLevel: .balanced, recognizesMultipleItems: true, isHighFrameRateTrackingEnabled: false,
-            isPinchToZoomEnabled: true, isGuidanceEnabled: true, isHighlightingEnabled: true)
-        scanner.delegate = context.coordinator
-        Task { @MainActor [weak scanner] in
-            guard let scanner, scanner.delegate != nil else { return }
-            do { try scanner.startScanning() }
-            catch { context.coordinator.finishOnce(.failure(error)) }
-        }
-        return scanner
+    func makeUIViewController(context: Context) -> ReceiptCameraController {
+        ReceiptCameraController(finish: finish)
     }
 
-    func updateUIViewController(_ scanner: DataScannerViewController, context: Context) {}
+    func updateUIViewController(_ controller: ReceiptCameraController, context: Context) {}
 
-    static func dismantleUIViewController(_ scanner: DataScannerViewController, coordinator: Coordinator) {
-        scanner.stopScanning()
-        scanner.delegate = nil
+    static func dismantleUIViewController(_ controller: ReceiptCameraController, coordinator: ()) {
+        controller.camera.stop()
+    }
+}
+
+@MainActor
+private final class ReceiptCameraController: UIViewController {
+    let camera: ReceiptCameraSession
+    private let preview: AVCaptureVideoPreviewLayer
+
+    init(finish: @escaping (Result<ReceiptQR, Error>) -> Void) {
+        let camera = ReceiptCameraSession(finish: finish)
+        self.camera = camera
+        self.preview = AVCaptureVideoPreviewLayer(session: camera.session)
+        super.init(nibName: nil, bundle: nil)
     }
 
-    @MainActor final class Coordinator: NSObject, DataScannerViewControllerDelegate {
-        let finish: (Result<String, Error>) -> Void
-        private var completed = false
-        init(finish: @escaping (Result<String, Error>) -> Void) { self.finish = finish }
+    required init?(coder: NSCoder) { fatalError("Storyboard initialization is unsupported") }
 
-        func dataScanner(_ dataScanner: DataScannerViewController, didTapOn item: RecognizedItem) {
-            if case .barcode(let barcode) = item, let raw = barcode.payloadStringValue {
-                dataScanner.stopScanning()
-                finishOnce(.success(raw))
-            }
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+        preview.videoGravity = .resizeAspectFill
+        view.layer.addSublayer(preview)
+        camera.start()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        preview.frame = view.bounds
+        if let connection = preview.connection, connection.isVideoRotationAngleSupported(90) {
+            connection.videoRotationAngle = 90
         }
+    }
+}
 
-        func dataScanner(_ dataScanner: DataScannerViewController, becameUnavailableWithError error: DataScannerViewController.ScanningUnavailable) {
-            finishOnce(.failure(error))
+/// The same serial queue owns session configuration and frames. A failed frame is discarded in full.
+private final class ReceiptCameraSession: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
+    enum CameraError: Error { case unavailable }
+    let session = AVCaptureSession()
+    private let queue = DispatchQueue(label: "tw.savemoneykid.receipt-camera")
+    private let finish: (Result<ReceiptQR, Error>) -> Void
+    private var completed = false
+    private var outputOrientation: CGImagePropertyOrientation = .right
+    private var lastRead = TimeInterval(0)
+
+    init(finish: @escaping (Result<ReceiptQR, Error>) -> Void) { self.finish = finish }
+
+    func start() {
+        queue.async { [self] in
+            do { try configure() }
+            catch { complete(.failure(error)); return }
+            session.startRunning()
+            if !session.isRunning { complete(.failure(CameraError.unavailable)) }
         }
+    }
 
-        func finishOnce(_ result: Result<String, Error>) {
-            guard !completed else { return }
+    func stop() {
+        queue.async { [self] in
             completed = true
-            finish(result)
+            if session.isRunning { session.stopRunning() }
         }
+    }
+
+    private func configure() throws {
+        guard let rear = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else {
+            throw CameraError.unavailable
+        }
+        let input = try AVCaptureDeviceInput(device: rear)
+        let output = AVCaptureVideoDataOutput()
+        output.alwaysDiscardsLateVideoFrames = true
+        session.beginConfiguration()
+        defer { session.commitConfiguration() }
+        if session.canSetSessionPreset(.high) { session.sessionPreset = .high }
+        guard session.canAddInput(input) else { throw CameraError.unavailable }
+        session.addInput(input)
+        guard session.canAddOutput(output) else { throw CameraError.unavailable }
+        session.addOutput(output)
+        output.setSampleBufferDelegate(self, queue: queue)
+        if let connection = output.connection(with: .video), connection.isVideoRotationAngleSupported(90) {
+            connection.videoRotationAngle = 90
+            outputOrientation = .up
+        }
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard !completed, now - lastRead >= 0.22 else { return }
+        lastRead = now
+        guard let parsed = try? ReceiptFrameDecoder.decode(frame: sampleBuffer, orientation: outputOrientation) else { return }
+        complete(.success(parsed))
+    }
+
+    private func complete(_ result: Result<ReceiptQR, Error>) {
+        guard !completed else { return }
+        completed = true
+        DispatchQueue.main.async { [finish] in finish(result) }
+        queue.async { [self] in if session.isRunning { session.stopRunning() } }
     }
 }
