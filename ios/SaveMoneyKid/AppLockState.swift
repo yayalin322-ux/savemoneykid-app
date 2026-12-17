@@ -1,18 +1,20 @@
 import Foundation
 
-/// A session grant is in memory only. System dialogs may make the scene inactive, but only
-/// a real background transition expires the grant and invalidates an outstanding attempt.
+/// An unlock grant and the grace timer are in memory only. System dialogs can make the
+/// scene inactive without starting the timer. Only a real background transition counts.
 struct AppLockState {
+    static let gracePeriod: Duration = .seconds(15 * 60)
     private(set) var enabled: Bool
     private(set) var granted = false
     private(set) var attempt: UUID?
+    private var backgroundStart: ContinuousClock.Instant?
 
     init(enabled: Bool) { self.enabled = enabled }
 
     var shouldLock: Bool { enabled && !granted }
 
     mutating func beginAttempt() -> UUID? {
-        guard attempt == nil else { return nil }
+        guard attempt == nil, backgroundStart == nil else { return nil }
         let id = UUID()
         attempt = id
         return id
@@ -27,8 +29,15 @@ struct AppLockState {
         return true
     }
 
-    mutating func lockForBackground() {
-        granted = false
+    mutating func enterBackground(at now: ContinuousClock.Instant) {
+        // UIKit and SwiftUI both report the transition. The first instant is authoritative.
+        if backgroundStart == nil { backgroundStart = now }
         attempt = nil
+    }
+
+    mutating func enterForeground(at now: ContinuousClock.Instant) {
+        guard let started = backgroundStart else { return }
+        backgroundStart = nil
+        if started.duration(to: now) > Self.gracePeriod { granted = false }
     }
 }

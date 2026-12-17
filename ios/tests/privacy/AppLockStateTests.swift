@@ -7,7 +7,7 @@ final class AppLockStateTests: XCTestCase {
         XCTAssertTrue(AppLockState(enabled: true).shouldLock)
     }
 
-    func testFailureDoesNotOpenAppAndSuccessGrantsUntilBackground() throws {
+    func testFailureDoesNotOpenAppAndSuccessGrantsGrace() throws {
         var lock = AppLockState(enabled: true)
         let first = try XCTUnwrap(lock.beginAttempt())
         XCTAssertNil(lock.beginAttempt())
@@ -15,15 +15,45 @@ final class AppLockStateTests: XCTestCase {
         XCTAssertTrue(lock.shouldLock)
         let next = try XCTUnwrap(lock.beginAttempt())
         XCTAssertTrue(lock.finish(next, authenticated: true))
+        let now = ContinuousClock().now
+        lock.enterBackground(at: now)
+        XCTAssertNil(lock.beginAttempt())
+        lock.enterForeground(at: now.advanced(by: .seconds(899)))
         XCTAssertFalse(lock.shouldLock)
-        lock.lockForBackground()
+    }
+
+    func testExactBoundaryAndOverFifteenMinutes() throws {
+        var lock = AppLockState(enabled: true)
+        XCTAssertTrue(lock.finish(try XCTUnwrap(lock.beginAttempt()), authenticated: true))
+        let now = ContinuousClock().now
+        lock.enterBackground(at: now)
+        lock.enterForeground(at: now.advanced(by: .seconds(900)))
+        XCTAssertFalse(lock.shouldLock)
+        let again = now.advanced(by: .seconds(1_000))
+        lock.enterBackground(at: again)
+        lock.enterForeground(at: again.advanced(by: .milliseconds(900_001)))
+        XCTAssertTrue(lock.shouldLock)
+    }
+
+    func testInactiveOrDuplicateEventsDoNotExtendGrace() throws {
+        var lock = AppLockState(enabled: true)
+        XCTAssertTrue(lock.finish(try XCTUnwrap(lock.beginAttempt()), authenticated: true))
+        let now = ContinuousClock().now
+        lock.enterForeground(at: now)
+        XCTAssertFalse(lock.shouldLock)
+        lock.enterBackground(at: now)
+        lock.enterBackground(at: now.advanced(by: .seconds(500)))
+        lock.enterForeground(at: now.advanced(by: .seconds(901)))
+        lock.enterForeground(at: now.advanced(by: .seconds(902)))
         XCTAssertTrue(lock.shouldLock)
     }
 
     func testLateResultAfterBackgroundCannotUnlockOrChangeSetting() throws {
         var lock = AppLockState(enabled: true)
         let old = try XCTUnwrap(lock.beginAttempt())
-        lock.lockForBackground()
+        let now = ContinuousClock().now
+        lock.enterBackground(at: now)
+        lock.enterForeground(at: now.advanced(by: .seconds(6)))
         let fresh = try XCTUnwrap(lock.beginAttempt())
         XCTAssertFalse(lock.finish(old, authenticated: true, setEnabled: false))
         XCTAssertTrue(lock.enabled)
@@ -46,7 +76,9 @@ final class AppLockStateTests: XCTestCase {
         XCTAssertTrue(lock.enabled)
         let verifiedDisable = try XCTUnwrap(lock.beginAttempt())
         XCTAssertTrue(lock.finish(verifiedDisable, authenticated: true, setEnabled: false))
-        lock.lockForBackground()
+        let now = ContinuousClock().now
+        lock.enterBackground(at: now)
+        lock.enterForeground(at: now.advanced(by: .seconds(1_800)))
         XCTAssertFalse(lock.shouldLock)
     }
 }

@@ -73,7 +73,9 @@ struct SaveMoneyKidApp: App {
                 }
             }
             .background {
-                AppSwitchPrivacyCover(enabled: appLock.gate.enabled, didEnterBackground: { appLock.backgrounded() })
+                AppSwitchPrivacyCover(enabled: appLock.gate.enabled,
+                                      didEnterBackground: { appLock.backgrounded() },
+                                      didEnterForeground: { appLock.foregrounded() })
                     .frame(width: 0, height: 0)
             }
             .preferredColorScheme(preferredScheme)
@@ -92,6 +94,7 @@ struct SaveMoneyKidApp: App {
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background { appLock.backgrounded() }
                 guard phase == .active else { return }
+                appLock.foregrounded()
                 ActivityLog.recordOpen()
                 // 降價自動通知預設開,第一次回到前景時請求一次權限
                 if !dropNotifAsked, UserPreferences.load().priceDropNotifications != false {
