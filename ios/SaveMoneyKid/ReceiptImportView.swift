@@ -22,76 +22,50 @@ struct ReceiptImportView: View {
     @State private var savedCount: Int?
 
     var body: some View {
-        Form {
-            Section("取得發票") {
-                Text("把同一張發票的左右兩個 QR Code 一起對準鏡頭。讀到兩個才會進入確認畫面。")
-                Button(receipt == nil ? "一次掃兩個 QR Code" : "重新掃描發票", systemImage: "qrcode.viewfinder") { openCamera() }
-                PhotosPicker(selection: $photo, matching: .images) {
-                    Label("從相簿選一張發票", systemImage: "photo")
-                }
-                if photoWork != nil { ProgressView("正在讀取照片中的 QR Code…") }
-                if let message, receipt == nil { Text(message).foregroundStyle(.red) }
-            }
-            .disabled(photoWork != nil || cameraPending || savedCount != nil)
-
-            if let receipt {
-                Section("發票資訊") {
-                    LabeledContent("發票號碼", value: receipt.number)
-                    LabeledContent("日期", value: receipt.date.formatted(date: .abbreviated, time: .omitted))
-                    LabeledContent("發票總額", value: "NT$\(receipt.total.formatted())")
-                    if !receipt.itemsAreComplete {
-                        Text("讀到 \(receipt.items.count) / \(receipt.transactionCount) 項。品項不完整或加總和總額不同，兩碼都已讀取，但只能選整張總額。")
-                            .foregroundStyle(.secondary)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                if let savedCount {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Label("已入帳 \(savedCount) 筆", systemImage: "checkmark.circle.fill")
+                            .font(SMKFont.heading())
+                        Button("掃另一張", action: reset).buttonStyle(HardButtonStyle())
                     }
-                }
-                Section("確認分類") {
-                    if receipt.itemsAreComplete {
-                        Picker("入帳方式", selection: $byItems) {
-                            Text("逐項分類").tag(true)
-                            Text("只記整張總額").tag(false)
-                        }
-                        .pickerStyle(.segmented)
-                    }
-                    if byItems && receipt.itemsAreComplete {
-                        ForEach(Array(receipt.items.enumerated()), id: \.offset) { index, item in
-                            if draft.indices.contains(index) {
-                                VStack(alignment: .leading, spacing: 5) {
-                                    Text("\(item.name) · NT$\(item.amount.formatted())")
-                                    categoryPicker("分類", selection: Binding(
-                                        get: { draft.indices.contains(index) ? draft[index] : nil },
-                                        set: { if draft.indices.contains(index) { draft[index] = $0 } }
-                                    ))
-                                }
-                            }
-                        }
-                    } else {
-                        categoryPicker("整張分類", selection: $totalCategory)
-                    }
-                    if let message { Text(message).foregroundStyle(.red) }
-                    Text("請先確認分類。整張與逐項只能擇一，入帳金額不會多算。")
-                        .font(.footnote).foregroundStyle(.secondary)
-                    Button("確認入帳 NT$\(receipt.total.formatted())") { post(receipt) }
-                        .disabled(!ready(receipt) || photoWork != nil || savedCount != nil)
+                    .padding(16).hardCard()
+                    Button("回記帳") { dismiss() }.buttonStyle(HardButtonStyle(fill: SMKColor.card))
+                } else if let receipt {
+                    review(receipt)
+                } else {
+                    captureControls
+                    if photoWork != nil { ProgressView("正在讀取照片中的 QR Code…") }
+                    if cameraPending { ProgressView("正在準備相機…") }
+                    if let message { notice(message) }
                 }
             }
-            if let savedCount {
-                Section {
-                    Label("已入帳 \(savedCount) 筆", systemImage: "checkmark.circle.fill")
-                    Button("回記帳") { dismiss() }
-                    Button("掃另一張") { reset() }
-                }
-            }
+            .foregroundStyle(SMKColor.ink)
+            .padding(16).padding(.bottom, 24)
         }
+        .background(SMKColor.paper.ignoresSafeArea())
+        .tint(SMKColor.coral)
         .navigationTitle("掃描紙本發票")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $scanning) { token in
-            VStack(spacing: 10) {
-                HStack {
-                    Text("讓左右兩個 QR Code 同時入鏡").font(.headline)
-                    Spacer()
-                    Button("取消") { scanning = nil }
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("掃描紙本發票").font(SMKFont.title(23))
+                        Text("左右兩個 QR Code 一起入鏡")
+                            .font(SMKFont.caption(13)).foregroundStyle(SMKColor.inkMuted)
+                    }
+                    Spacer(minLength: 8)
+                    Button { scanning = nil } label: {
+                        Image(systemName: "xmark")
+                            .font(SMKFont.body(15, weight: .bold))
+                            .frame(width: 44, height: 44)
+                            .background(SMKColor.peach, in: Circle())
+                            .overlay(Circle().strokeBorder(SMKColor.ink, lineWidth: 1.5))
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("取消掃描")
                 }
-                .padding(.horizontal)
                 ReceiptCamera { result in
                     guard scanning?.id == token.id else { return }
                     scanning = nil
@@ -100,13 +74,22 @@ struct ReceiptImportView: View {
                     case .failure: message = "暫時無法使用相機，可以從相簿選發票。"
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 14))
-                .padding(.horizontal)
-                Text("請平放一張發票。兩個 QR Code 都讀到就會自動完成。")
-                    .font(.footnote).multilineTextAlignment(.center)
-                    .padding(.horizontal)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(SMKColor.yellow, style: StrokeStyle(lineWidth: 2, dash: [9, 6]))
+                        .aspectRatio(2, contentMode: .fit)
+                        .padding(24)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .hardCard()
+                Label("一次放一張發票。讀到兩個 QR 後會自動進入確認，不會上傳。", systemImage: "lock.shield")
+                    .font(SMKFont.caption(13)).foregroundStyle(SMKColor.inkMuted)
             }
-            .padding(.vertical)
+            .padding(16).padding(.vertical, 8)
+            .foregroundStyle(SMKColor.ink)
+            .background(SMKColor.paper.ignoresSafeArea())
         }
         .onChange(of: photo) { _, item in
             guard let item else { return }
@@ -132,11 +115,127 @@ struct ReceiptImportView: View {
         .onDisappear { photoWork = nil }
     }
 
-    private func categoryPicker(_ label: String, selection: Binding<ExpenseCategory?>) -> some View {
-        Picker(label, selection: selection) {
-            Text("待確認").tag(nil as ExpenseCategory?)
-            ForEach(ExpenseCategory.allCases) { Text($0.rawValue).tag(Optional($0)) }
+    private var captureControls: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("紙本發票記帳", systemImage: "qrcode.viewfinder").font(SMKFont.heading())
+            Text("把同一張發票的兩個 QR Code 一起對準鏡頭，讀到後再確認分類。")
+                .font(SMKFont.body(15)).foregroundStyle(SMKColor.inkMuted)
+            Button(action: openCamera) { Label("一次掃兩個 QR Code", systemImage: "camera") }
+                .buttonStyle(HardButtonStyle(isEnabled: photoWork == nil && !cameraPending))
+            photoPicker
+            Label("只在這支手機讀取，不會上傳。", systemImage: "lock.shield")
+                .font(SMKFont.caption(13)).foregroundStyle(SMKColor.inkMuted)
         }
+        .padding(16).hardCard()
+        .disabled(photoWork != nil || cameraPending)
+    }
+
+    private var photoPicker: some View {
+        PhotosPicker(selection: $photo, matching: .images) {
+            Label("從相簿選發票", systemImage: "photo")
+        }
+        .buttonStyle(HardButtonStyle(fill: SMKColor.peach, isEnabled: photoWork == nil))
+        .disabled(photoWork != nil)
+    }
+
+    private func review(_ receipt: ReceiptQR) -> some View {
+        let canPost = ready(receipt) && photoWork == nil
+        return VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 7) {
+                Label("發票總額", systemImage: "doc.text").font(SMKFont.heading(16))
+                Text("NT$\(receipt.total.formatted())").font(SMKFont.title(30))
+                Text("\(receipt.number) · \(receipt.date.formatted(date: .abbreviated, time: .omitted))")
+                    .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+                if !receipt.itemsAreComplete {
+                    Text("讀到 \(receipt.items.count) / \(receipt.transactionCount) 項。品項不完整或與總額不符，這張只能記整張總額。")
+                        .font(SMKFont.caption(13)).foregroundStyle(SMKColor.coral)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16).hardCard()
+            VStack(alignment: .leading, spacing: 12) {
+                Text("確認分類").font(SMKFont.heading())
+                if receipt.itemsAreComplete {
+                    HStack(spacing: 8) {
+                        modeButton("逐項分類", itemMode: true)
+                        modeButton("只記整張總額", itemMode: false)
+                    }
+                }
+                if byItems && receipt.itemsAreComplete {
+                    ForEach(Array(receipt.items.enumerated()), id: \.offset) { index, item in
+                        if draft.indices.contains(index) {
+                            categoryRow(item.name, detail: "NT$\(item.amount.formatted())", selection: Binding(
+                                get: { draft.indices.contains(index) ? draft[index] : nil },
+                                set: { if draft.indices.contains(index) { draft[index] = $0 } }
+                            ))
+                        }
+                    }
+                } else {
+                    categoryRow("整張分類", detail: nil, selection: $totalCategory)
+                }
+                Text("整張與逐項只能擇一，確認分類後才會入帳。")
+                    .font(SMKFont.caption(13)).foregroundStyle(SMKColor.inkMuted)
+            }
+            if let message { notice(message) }
+            if photoWork != nil { ProgressView("正在讀取照片中的 QR Code…") }
+            Button("確認入帳 NT$\(receipt.total.formatted())") { post(receipt) }
+                .buttonStyle(HardButtonStyle(isEnabled: canPost)).disabled(!canPost)
+            Button("重新掃描發票", action: openCamera)
+                .buttonStyle(HardButtonStyle(fill: SMKColor.card, isEnabled: photoWork == nil && !cameraPending))
+                .disabled(photoWork != nil || cameraPending)
+            photoPicker
+        }
+    }
+
+    private func notice(_ message: String) -> some View {
+        Text(message).font(SMKFont.caption(13)).foregroundStyle(SMKColor.coral)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func modeButton(_ label: String, itemMode: Bool) -> some View {
+        let selected = byItems == itemMode
+        return Button { byItems = itemMode } label: {
+            Text(label).font(SMKFont.body(14, weight: .semibold))
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 6).padding(.vertical, 8)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(selected ? SMKColor.yellow : SMKColor.muted, in: Capsule())
+                .overlay(Capsule().strokeBorder(SMKColor.ink, lineWidth: 1.5))
+        }
+        .buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func categoryRow(_ title: String, detail: String?, selection: Binding<ExpenseCategory?>) -> some View {
+        let category = selection.wrappedValue
+        return HStack(spacing: 10) {
+            Image(systemName: category?.icon ?? "questionmark")
+                .font(SMKFont.body(15)).frame(width: 36, height: 36)
+                .background(category == nil ? SMKColor.peach : SMKColor.yellow, in: Circle())
+                .overlay(Circle().strokeBorder(SMKColor.ink, lineWidth: 1.5))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(SMKFont.body(15, weight: .bold)).fixedSize(horizontal: false, vertical: true)
+                if let detail { Text(detail).font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted) }
+            }
+            Spacer(minLength: 4)
+            Menu {
+                ForEach(ExpenseCategory.allCases) { choice in
+                    Button { selection.wrappedValue = choice } label: { Label(choice.rawValue, systemImage: choice.icon) }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(category?.rawValue ?? "待確認").font(SMKFont.body(14, weight: .semibold))
+                    Image(systemName: "chevron.down").font(SMKFont.caption(10))
+                }
+                .foregroundStyle(category == nil ? SMKColor.coral : SMKColor.ink)
+                .padding(.horizontal, 10).frame(minHeight: 44)
+                .background(category == nil ? SMKColor.peach : SMKColor.muted, in: Capsule())
+                .overlay(Capsule().strokeBorder(SMKColor.ink, lineWidth: 1.5))
+            }
+            .accessibilityLabel("\(title)的分類：\(category?.rawValue ?? "待確認")")
+        }
+        .padding(10).hardCard(radius: 14)
     }
 
     private func openCamera() {
