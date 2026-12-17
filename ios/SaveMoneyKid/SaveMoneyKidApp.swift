@@ -14,6 +14,7 @@ struct SaveMoneyKidApp: App {
     @StateObject private var events = EventStore()
     @StateObject private var router = DeepLinkRouter.shared
     @StateObject private var auth = AuthManager.shared
+    @StateObject private var appLock = AppLockController()
     @State private var showCarrierDuringOnboarding = false
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("smk.dropNotifAsked") private var dropNotifAsked = false
@@ -31,7 +32,9 @@ struct SaveMoneyKidApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                if !legalAccepted {
+                if appLock.gate.shouldLock {
+                    AppLockScreen()
+                } else if !legalAccepted {
                     LegalGateView { legalAccepted = true }
                 } else if !loginGateDone && auth.profile == nil {
                     LoginGateView { loginGateDone = true }
@@ -69,6 +72,10 @@ struct SaveMoneyKidApp: App {
                     }
                 }
             }
+            .background {
+                AppSwitchPrivacyCover(enabled: appLock.gate.enabled, didEnterBackground: { appLock.backgrounded() })
+                    .frame(width: 0, height: 0)
+            }
             .preferredColorScheme(preferredScheme)
             .environmentObject(router)
             .environmentObject(store)
@@ -76,12 +83,14 @@ struct SaveMoneyKidApp: App {
             .environmentObject(priceAlerts)
             .environmentObject(events)
             .environmentObject(auth)
+            .environmentObject(appLock)
             .task {
                 await catalog.loadIfNeeded()
                 await events.loadIfNeeded()
                 await auth.restore()
             }
             .onChange(of: scenePhase) { _, phase in
+                if phase == .background { appLock.backgrounded() }
                 guard phase == .active else { return }
                 ActivityLog.recordOpen()
                 // 降價自動通知預設開,第一次回到前景時請求一次權限

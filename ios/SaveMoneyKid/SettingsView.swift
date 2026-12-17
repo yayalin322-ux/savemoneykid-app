@@ -7,6 +7,7 @@ struct SettingsView: View {
     @AppStorage("smk.onboardingDone") private var onboardingDone = true
     @AppStorage(AppearanceMode.storageKey) private var appearanceRaw = AppearanceMode.system.rawValue
     @EnvironmentObject private var auth: AuthManager
+    @EnvironmentObject private var appLock: AppLockController
 
     var body: some View {
         ZStack {
@@ -20,6 +21,7 @@ struct SettingsView: View {
                     section("帳號") { accountCard }
                     section("通知") { notificationsCard }
                     section("外觀與動畫") { appearanceCard }
+                    section("隱私") { appLockCard }
                     section("記帳") { expenseCard }
                     section("首頁與偏好") {
                         VStack(alignment: .leading, spacing: 14) {
@@ -132,7 +134,7 @@ struct SettingsView: View {
                         if selected == mode { Image(systemName: "checkmark").accessibilityHidden(true) }
                     }
                     .font(SMKFont.body(15, weight: .semibold))
-                    .foregroundStyle(SMKColor.ink)
+                    .foregroundStyle(selected == mode ? SMKColor.onYellow : SMKColor.ink)
                     .padding(.horizontal, 12).frame(minHeight: 44)
                     .background(selected == mode ? SMKColor.yellow : SMKColor.muted, in: Capsule())
                     .overlay(Capsule().strokeBorder(SMKColor.ink, lineWidth: 1.5))
@@ -151,6 +153,25 @@ struct SettingsView: View {
             .tint(SMKColor.coral)
             Text("開啟後彈出層和過場直接切換，不播彈性動畫。")
                 .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+        }
+        .padding(16).hardCard()
+    }
+
+    private var appLockCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle(isOn: Binding(get: { appLock.gate.enabled }, set: { value in
+                Task { await appLock.changeSetting(to: value) }
+            })) {
+                Label("Face ID 鎖定 App", systemImage: "faceid")
+                    .font(SMKFont.body(15, weight: .bold))
+            }
+            .tint(SMKColor.coral)
+            .disabled(appLock.gate.attempt != nil)
+            Text("離開 App 到背景後會上鎖。Face ID 無法辨識時，可使用 iPhone 裝置密碼。小工具不會一起上鎖。")
+                .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+            if let message = appLock.message {
+                Text(message).font(SMKFont.caption()).foregroundStyle(SMKColor.coral)
+            }
         }
         .padding(16).hardCard()
     }

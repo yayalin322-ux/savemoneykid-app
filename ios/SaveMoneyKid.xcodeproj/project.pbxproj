@@ -31,6 +31,8 @@
 		38619CE743BEC159D224F5C3 /* ReceiptQR.swift in Sources */ = {isa = PBXBuildFile; fileRef = 349067E15990C4FE8682271C /* ReceiptQR.swift */; };
 		41A2181C42DF2DFC35467E34 /* ReceiptImportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF1676C7FEE8AC1F7FF17341 /* ReceiptImportView.swift */; };
 		B36A9BD6927DBD55F5E12224 /* AppearanceMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = C11AE7967E173A66FD27054D /* AppearanceMode.swift */; };
+		E6E1810E543BD46F843263F5 /* AppLockState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34B7E511BB0579646B6C2791 /* AppLockState.swift */; };
+		89B801688334D34752B96D78 /* AppLock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DB22B635F1662867EC935FC /* AppLock.swift */; };
 		60EBF57817D6B2908C7AB28A /* SaveMoneyKidWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D8AA4C17A70FCB834323E7B /* SaveMoneyKidWidget.swift */; };
 		C1CBC30DC779251F679FCAD4 /* ../SaveMoneyKid/CarrierCode.swift in Sources */ = {isa = PBXBuildFile; fileRef = D348B9D575371AC872110C0C /* ../SaveMoneyKid/CarrierCode.swift */; };
 		93AE8AB03F1F4525CCD44791 /* SaveMoneyKidWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = C1786EF94D3C5327AE89784E /* SaveMoneyKidWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -86,6 +88,8 @@
 		349067E15990C4FE8682271C /* ReceiptQR.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceiptQR.swift; sourceTree = "<group>"; };
 		AF1676C7FEE8AC1F7FF17341 /* ReceiptImportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceiptImportView.swift; sourceTree = "<group>"; };
 		C11AE7967E173A66FD27054D /* AppearanceMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppearanceMode.swift; sourceTree = "<group>"; };
+		34B7E511BB0579646B6C2791 /* AppLockState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLockState.swift; sourceTree = "<group>"; };
+		1DB22B635F1662867EC935FC /* AppLock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLock.swift; sourceTree = "<group>"; };
 		5D8AA4C17A70FCB834323E7B /* SaveMoneyKidWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaveMoneyKidWidget.swift; sourceTree = "<group>"; };
 		D348B9D575371AC872110C0C /* ../SaveMoneyKid/CarrierCode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../SaveMoneyKid/CarrierCode.swift; sourceTree = "<group>"; };
 		6FB7379FCFB460EA3C9528A7 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -149,6 +153,8 @@
 				349067E15990C4FE8682271C /* ReceiptQR.swift */,
 				AF1676C7FEE8AC1F7FF17341 /* ReceiptImportView.swift */,
 				C11AE7967E173A66FD27054D /* AppearanceMode.swift */,
+				34B7E511BB0579646B6C2791 /* AppLockState.swift */,
+				1DB22B635F1662867EC935FC /* AppLock.swift */,
 				6FB7379FCFB460EA3C9528A7 /* Info.plist */,
 			);
 			path = SaveMoneyKid;
@@ -337,6 +343,8 @@
 				38619CE743BEC159D224F5C3 /* ReceiptQR.swift in Sources */,
 				41A2181C42DF2DFC35467E34 /* ReceiptImportView.swift in Sources */,
 				B36A9BD6927DBD55F5E12224 /* AppearanceMode.swift in Sources */,
+				E6E1810E543BD46F843263F5 /* AppLockState.swift in Sources */,
+				89B801688334D34752B96D78 /* AppLock.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

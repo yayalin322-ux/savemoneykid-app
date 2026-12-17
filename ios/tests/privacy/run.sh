@@ -5,6 +5,6 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/Sources/PrivacyCore" "$tmp/Tests/PrivacyCoreTests"
 cp "$here/Package.swift" "$tmp/"
-cp "$here/../../SaveMoneyKid/AppearanceMode.swift" "$tmp/Sources/PrivacyCore/"
+cp "$here/../../SaveMoneyKid/AppearanceMode.swift" "$here/../../SaveMoneyKid/AppLockState.swift" "$tmp/Sources/PrivacyCore/"
 cp "$here/"*Tests.swift "$tmp/Tests/PrivacyCoreTests/"
 "${SWIFT:-swift}" test --package-path "$tmp"

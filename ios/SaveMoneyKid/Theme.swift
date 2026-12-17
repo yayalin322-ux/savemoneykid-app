@@ -37,6 +37,7 @@ enum SMKColor {
     static let ink        = Color(uiColor: .adaptive(light: 0x463A32, dark: 0xF2E9DF)) // --ink
     static let inkMuted   = Color(uiColor: .adaptive(light: 0x75685F, dark: 0xB4A494)) // --ink-muted
     static let yellow     = Color(hex: 0xF5CD52) // --accent-yellow
+    static let onYellow   = Color(hex: 0x463A32) // contrast on fixed yellow in either scheme
     static let coral      = Color(uiColor: .adaptive(light: 0x8F3E39, dark: 0xE2907F)) // --accent-coral
     static let peach      = Color(uiColor: .adaptive(light: 0xFBE4DC, dark: 0x3C2A23)) // --accent-peach
     /// 硬式投影：淺色用墨色，深色用純黑。
@@ -100,11 +101,12 @@ extension Animation {
 struct HardButtonStyle: ButtonStyle {
     var fill: Color = SMKColor.yellow
     var isEnabled: Bool = true
+    var enabledInk: Color? = nil
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(SMKFont.body(16, weight: .bold))
-            .foregroundStyle(isEnabled ? SMKColor.ink : SMKColor.inkMuted)
+            .foregroundStyle(isEnabled ? (enabledInk ?? SMKColor.ink) : SMKColor.inkMuted)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
             .background(isEnabled ? fill : SMKColor.muted)
