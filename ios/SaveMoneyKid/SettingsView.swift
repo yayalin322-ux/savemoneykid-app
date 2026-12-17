@@ -63,6 +63,9 @@ struct SettingsView: View {
                     .font(SMKFont.body(15, weight: .bold))
                 Text("記帳、購物車、設定和推薦的雲端同步即將開放；同步開始前會再跟你確認。")
                     .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+                if profile.provider == "google", !profile.sub.isEmpty {
+                    supportRow("基本資料", systemImage: "person.text.rectangle", route: .memberProfile)
+                }
                 Button("登出") { auth.signOut() }
                     .frame(minHeight: 44)
                     .foregroundStyle(SMKColor.coral)

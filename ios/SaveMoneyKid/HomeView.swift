@@ -8,7 +8,7 @@ struct RootView: View {
     @State private var toolsPath = NavigationPath()
 
     enum Tab: Hashable { case home, deals, ledger, settings }
-    enum Tool: Hashable { case carrier, preferences, privacy, terms, feedback, faq }
+    enum Tool: Hashable { case carrier, preferences, privacy, terms, feedback, faq, memberProfile }
 
     var body: some View {
         TabView(selection: $selection) {
@@ -56,6 +56,7 @@ struct RootView: View {
                 switch tool {
                 case .carrier: CarrierView().navigationTitle("手機載具").navigationBarTitleDisplayMode(.inline).catalogShortcuts()
                 case .preferences: SettingsView(prefs: $prefs).navigationTitle("偏好設定").navigationBarTitleDisplayMode(.inline).catalogShortcuts()
+                case .memberProfile: MemberProfileDraftView().navigationTitle("基本資料").navigationBarTitleDisplayMode(.inline)
                 case .privacy: LegalDocumentView(title: "隱私權政策", text: LegalText.privacy)
                 case .terms: LegalDocumentView(title: "服務條款", text: LegalText.terms)
                 // 這兩個頁面自己已掛 catalogShortcuts,這裡再掛一次會讓右上角搜尋/購物車變兩組。
