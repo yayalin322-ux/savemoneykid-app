@@ -8,7 +8,7 @@ struct RootView: View {
     @State private var toolsPath = NavigationPath()
 
     enum Tab: Hashable { case home, deals, ledger, settings }
-    enum Tool: Hashable { case carrier, preferences, privacy, terms, feedback, faq, memberProfile }
+    enum Tool: Hashable { case carrier, preferences, privacy, terms, feedback, faq, memberProfile, accountDeletion }
 
     var body: some View {
         TabView(selection: $selection) {
@@ -56,6 +56,7 @@ struct RootView: View {
                 switch tool {
                 case .carrier: CarrierView().navigationTitle("手機載具").navigationBarTitleDisplayMode(.inline).catalogShortcuts()
                 case .preferences: SettingsView(prefs: $prefs).navigationTitle("偏好設定").navigationBarTitleDisplayMode(.inline).catalogShortcuts()
+                case .accountDeletion: AccountDeletionEntryView().navigationTitle("刪除帳號").navigationBarTitleDisplayMode(.inline)
                 case .memberProfile: MemberProfileDraftView().navigationTitle("基本資料").navigationBarTitleDisplayMode(.inline)
                 case .privacy: LegalDocumentView(title: "隱私權政策", text: LegalText.privacy)
                 case .terms: LegalDocumentView(title: "服務條款", text: LegalText.terms)

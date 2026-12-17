@@ -12,7 +12,7 @@ def oid(name: str) -> str:
 APP_SOURCES = [
     "SaveMoneyKidApp.swift", "Theme.swift", "Models.swift",
     "OnboardingView.swift", "LegalView.swift", "HomeView.swift", "ProductDetailView.swift",
-    "CarrierView.swift", "SettingsView.swift", "LocalStore.swift", "ProductService.swift", "ImageCache.swift", "ExpenseViews.swift", "CartView.swift", "CatalogNavigation.swift", "DealTopics.swift", "CarrierCode.swift", "WeeklyReviewView.swift", "FeedbackView.swift", "AuthManager.swift", "SyncService.swift", "ReceiptQR.swift", "ReceiptImportView.swift", "AppearanceMode.swift", "AppLockState.swift", "AppLock.swift", "AppPasscodePolicy.swift", "AppPasscodeStorage.swift", "MemberProfileDraft.swift", "MemberProfileDraftView.swift",
+    "CarrierView.swift", "SettingsView.swift", "LocalStore.swift", "ProductService.swift", "ImageCache.swift", "ExpenseViews.swift", "CartView.swift", "CatalogNavigation.swift", "DealTopics.swift", "CarrierCode.swift", "WeeklyReviewView.swift", "FeedbackView.swift", "AuthManager.swift", "SyncService.swift", "ReceiptQR.swift", "ReceiptImportView.swift", "AppearanceMode.swift", "AppLockState.swift", "AppLock.swift", "AppPasscodePolicy.swift", "AppPasscodeStorage.swift", "MemberProfileDraft.swift", "MemberProfileDraftView.swift", "AccountDeletionPresentation.swift", "AccountDeletionEntryView.swift", "MemberAccountContract.swift",
 ]
 WIDGET_SOURCES = ["SaveMoneyKidWidget.swift", "../SaveMoneyKid/CarrierCode.swift"]
 

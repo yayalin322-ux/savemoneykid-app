@@ -1,0 +1,219 @@
+import Foundation
+
+// Proposed v1 member contract. No URL, URLSession, keychain access or live service wiring.
+struct MemberProfileSnapshot: Codable, Equatable {
+    let version: Int
+    let revision: Int
+    private let fields: Fields
+    var profile: MemberProfileDraft { fields.value }
+
+    private enum CodingKeys: String, CodingKey { case version, revision, fields = "profile" }
+
+    init(revision: Int, profile: MemberProfileDraft) {
+        version = 1
+        self.revision = revision
+        fields = Fields(value: profile)
+    }
+
+    private struct Fields: Codable, Equatable {
+        let value: MemberProfileDraft
+        private enum Keys: String, CodingKey { case gender, birthDate, occupation }
+        init(value: MemberProfileDraft) { self.value = value }
+        init(from decoder: Decoder) throws {
+            let box = try decoder.container(keyedBy: Keys.self)
+            value = try MemberProfileDraft(gender: box.decode(String?.self, forKey: .gender),
+                                           birthDate: box.decode(String?.self, forKey: .birthDate),
+                                           occupation: box.decode(String?.self, forKey: .occupation))
+        }
+        func encode(to encoder: Encoder) throws {
+            var box = encoder.container(keyedBy: Keys.self)
+            try box.encode(value.gender, forKey: .gender)
+            try box.encode(value.birthDate, forKey: .birthDate)
+            try box.encode(value.occupation, forKey: .occupation)
+        }
+    }
+}
+
+// Holds an edit against the revision it was based on. A conflict never triggers a retry.
+struct MemberProfileEdit {
+    private(set) var base: MemberProfileSnapshot
+    var draft: MemberProfileDraft
+    private(set) var conflict: MemberProfileSnapshot?
+
+    init(_ snapshot: MemberProfileSnapshot) { base = snapshot; draft = snapshot.profile }
+    var revisionForSave: Int? { conflict == nil ? base.revision : nil }
+    mutating func recordConflict(_ latest: MemberProfileSnapshot) { conflict = latest }
+    mutating func useServerVersion() {
+        guard let conflict else { return }
+        self = Self(conflict)
+    }
+    // Call only after the user reviews both versions and explicitly keeps their draft.
+    // A later save still uses optimistic concurrency. This action sends nothing.
+    mutating func keepDraftAfterReview() {
+        guard let conflict else { return }
+        base = conflict
+        self.conflict = nil
+    }
+}
+
+struct MemberDeletionSnapshot: Equatable {
+    fileprivate let session: MemberAccountContract.Session
+    let requestId: String
+    let requestedAt: Date
+    let scheduledFor: Date
+
+    func canCancel(at now: Date) -> Bool { now < scheduledFor }
+}
+
+enum MemberAccountError: Error, Equatable {
+    case sessionChanged, busy, invalidResponse, httpStatus(Int), profileConflict(MemberProfileSnapshot)
+}
+
+@MainActor
+final class MemberAccountContract {
+    // Issued only after the native authentication layer has verified a server session and bound it
+    // to the active Google subject. Rotate the generation on every sign-out or session replacement.
+    struct Session: Equatable {
+        let subject: String
+        let generation: UUID
+    }
+    struct Request: Equatable {
+        enum Method: String { case get = "GET", put = "PUT", post = "POST", delete = "DELETE" }
+        let method: Method
+        let path: String
+        let body: Data?
+    }
+    struct Response { let status: Int; let body: Data }
+
+    private let session: () -> Session?
+    private let transport: (Request, Session) async throws -> Response
+    private let now: () -> Date
+    private var busy = false
+    private let profilePath = "/api/account/profile"
+    private let deletionPath = "/api/account/deletion"
+
+    init(session: @escaping () -> Session?, now: @escaping () -> Date = { .now },
+         transport: @escaping (Request, Session) async throws -> Response) {
+        self.session = session
+        self.transport = transport
+        self.now = now
+    }
+
+    func getProfile(for expected: Session) async throws -> MemberProfileSnapshot {
+        let result = try await send(.get, profilePath, expected: expected)
+        try requireSuccess(result)
+        return try profileSnapshot(result.body)
+    }
+
+    func putProfile(for expected: Session, revision: Int, profile: MemberProfileDraft) async throws -> MemberProfileSnapshot {
+        guard revision >= 0, revision < Int.max else { throw MemberAccountError.invalidResponse }
+        try profile.validate(now: now())
+        let body = try JSONEncoder().encode(MemberProfileSnapshot(revision: revision, profile: profile))
+        let result = try await send(.put, profilePath, body: body, expected: expected)
+        if result.status == 409 {
+            struct Conflict: Decodable { let error: String; let latest: MemberProfileSnapshot }
+            let conflict = try decode(Conflict.self, result.body)
+            guard conflict.error == "revision_conflict", conflict.latest.revision > revision else {
+                throw MemberAccountError.invalidResponse
+            }
+            throw MemberAccountError.profileConflict(try validated(conflict.latest))
+        }
+        try requireSuccess(result)
+        let snapshot = try profileSnapshot(result.body)
+        guard snapshot.revision == revision + 1 else { throw MemberAccountError.invalidResponse }
+        return snapshot
+    }
+
+    // nil means no pending request, never proof that an account was deleted.
+    func getDeletion(for expected: Session) async throws -> MemberDeletionSnapshot? {
+        try await deletion(.get, expected: expected)
+    }
+
+    func requestDeletion(for expected: Session) async throws -> MemberDeletionSnapshot {
+        struct Confirmation: Encodable { let confirm = true }
+        let body = try JSONEncoder().encode(Confirmation())
+        guard let pending = try await deletion(.post, body: body, expected: expected) else {
+            throw MemberAccountError.invalidResponse
+        }
+        return pending
+    }
+
+    func cancelDeletion(for expected: Session, pending: MemberDeletionSnapshot) async throws {
+        guard pending.session == expected else { throw MemberAccountError.sessionChanged }
+        guard pending.canCancel(at: now()) else { throw MemberAccountError.invalidResponse }
+        guard try await deletion(.delete, expected: expected) == nil else {
+            throw MemberAccountError.invalidResponse
+        }
+    }
+
+    private func send(_ method: Request.Method, _ path: String, body: Data? = nil,
+                      expected: Session) async throws -> Response {
+        try Task.checkCancellation()
+        guard !expected.subject.isEmpty, session() == expected else { throw MemberAccountError.sessionChanged }
+        guard !busy else { throw MemberAccountError.busy }
+        busy = true
+        defer { busy = false }
+        // The transport must use only this session's credentials; never silently switch, refresh
+        // authorization and replay a mutation, or use a browser cookie or a feedback credential.
+        let result = try await transport(Request(method: method, path: path, body: body), expected)
+        try Task.checkCancellation()
+        guard session() == expected else { throw MemberAccountError.sessionChanged }
+        return result
+    }
+
+    private func requireSuccess(_ response: Response) throws {
+        guard (200..<300).contains(response.status) else { throw MemberAccountError.httpStatus(response.status) }
+    }
+
+    private func profileSnapshot(_ data: Data) throws -> MemberProfileSnapshot {
+        try validated(decode(MemberProfileSnapshot.self, data))
+    }
+
+    private func validated(_ snapshot: MemberProfileSnapshot) throws -> MemberProfileSnapshot {
+        guard snapshot.version == 1, snapshot.revision >= 0 else { throw MemberAccountError.invalidResponse }
+        do { try snapshot.profile.validate(now: now()) }
+        catch { throw MemberAccountError.invalidResponse }
+        return snapshot
+    }
+
+    private func deletion(_ method: Request.Method, body: Data? = nil,
+                          expected: Session) async throws -> MemberDeletionSnapshot? {
+        struct Wire: Decodable {
+            enum Status: String, Decodable { case none, pending }
+            let version: Int
+            let status: Status
+            let requestId: String?
+            let requestedAt: String?
+            let scheduledFor: String?
+        }
+        let result = try await send(method, deletionPath, body: body, expected: expected)
+        try requireSuccess(result)
+        let wire = try decode(Wire.self, result.body)
+        guard wire.version == 1 else { throw MemberAccountError.invalidResponse }
+        switch wire.status {
+        case .none:
+            guard wire.requestId == nil, wire.requestedAt == nil, wire.scheduledFor == nil else {
+                throw MemberAccountError.invalidResponse
+            }
+            return nil
+        case .pending:
+            guard let id = wire.requestId, !id.isEmpty,
+                  let requested = utcDate(wire.requestedAt), let scheduled = utcDate(wire.scheduledFor),
+                  scheduled > requested else { throw MemberAccountError.invalidResponse }
+            return MemberDeletionSnapshot(session: expected, requestId: id, requestedAt: requested, scheduledFor: scheduled)
+        }
+    }
+
+    private func decode<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
+        do { return try JSONDecoder().decode(type, from: data) }
+        catch { throw MemberAccountError.invalidResponse }
+    }
+
+    private func utcDate(_ text: String?) -> Date? {
+        guard let text, text.range(of: #"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|\+00:00)$"#,
+                                    options: .regularExpression) != nil else { return nil }
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = text.contains(".") ? [.withInternetDateTime, .withFractionalSeconds] : [.withInternetDateTime]
+        return formatter.date(from: text)
+    }
+}

@@ -17,11 +17,16 @@ struct MemberProfileDraft: Codable, Equatable {
     static func normalized(gender: String, birthDate: String?, occupation: String, now: Date = .now) throws -> Self {
         let gender = gender.trimmingCharacters(in: .whitespacesAndNewlines)
         let occupation = occupation.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard isSingleLine(gender, max: 32) else { throw Validation.gender }
-        guard isSingleLine(occupation, max: 64) else { throw Validation.occupation }
-        if let birthDate, date(for: birthDate, now: now) == nil { throw Validation.birthDate }
-        return Self(gender: gender.isEmpty ? nil : gender, birthDate: birthDate,
-                    occupation: occupation.isEmpty ? nil : occupation)
+        let draft = Self(gender: gender.isEmpty ? nil : gender, birthDate: birthDate,
+                         occupation: occupation.isEmpty ? nil : occupation)
+        try draft.validate(now: now)
+        return draft
+    }
+
+    func validate(now: Date = .now) throws {
+        if let gender, !Self.isSingleLine(gender, max: 32) { throw Validation.gender }
+        if let occupation, !Self.isSingleLine(occupation, max: 64) { throw Validation.occupation }
+        if let birthDate, Self.date(for: birthDate, now: now) == nil { throw Validation.birthDate }
     }
 
     static func dayString(_ date: Date) -> String {
