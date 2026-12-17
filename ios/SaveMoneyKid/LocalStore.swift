@@ -63,6 +63,8 @@ struct Expense: Identifiable, Codable {
     var subcategory: String? = nil
     var note: String
     var date = Date()
+    /// Only for confirmed paper invoice imports; omitted from older ledger entries.
+    var paperReceiptKey: String? = nil
 
     static func validAmount(_ text: String) -> Int? {
         guard !text.isEmpty, text.count <= 9,
@@ -136,6 +138,23 @@ final class LocalStore: ObservableObject {
             next.expenses.append(expense)
         }
         return commit(next)
+    }
+
+    enum ReceiptSaveResult { case saved, duplicate, invalid, unavailable }
+
+    func savePaperReceipt(key receiptKey: String, total: Int, entries: [Expense]) -> ReceiptSaveResult {
+        let ids = Set(entries.map(\.id))
+        guard ids.count == entries.count, !data.expenses.contains(where: { ids.contains($0.id) }),
+              entries.allSatisfy({ $0.paperReceiptKey == receiptKey && $0.note.count <= 120 }) else { return .invalid }
+        switch ReceiptPosting.check(key: receiptKey, total: total, amounts: entries.map(\.amount),
+                                    existingKeys: data.expenses.compactMap(\.paperReceiptKey)) {
+        case .invalid: return .invalid
+        case .duplicate: return .duplicate
+        case .valid: break
+        }
+        var next = data
+        next.expenses.append(contentsOf: entries)
+        return commit(next) ? .saved : .unavailable
     }
 
     func removeExpense(_ id: UUID) {

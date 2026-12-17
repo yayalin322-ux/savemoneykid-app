@@ -31,6 +31,8 @@
 	<string>40</string>
 	<key>GIDClientID</key>
 	<string>873057574293-j7iu808svpf1r8tgudnta38e968lo3on.apps.googleusercontent.com</string>
+	<key>NSCameraUsageDescription</key>
+	<string>使用相機讀取紙本發票的兩個 QR Code，讓你確認分類後記帳。</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UILaunchScreen</key>

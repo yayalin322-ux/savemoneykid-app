@@ -210,6 +210,7 @@ struct LedgerView: View {
     @State private var edit: ExpenseDraft?
     @State private var deleting: Expense?
     @State private var showWeeklyReview = false
+    private enum LedgerRoute: Hashable { case paperReceipt }
     @State private var reminderOn = UserPreferences.load().ledgerReminder ?? false
     @EnvironmentObject private var catalog: CatalogStore
 
@@ -271,6 +272,12 @@ struct LedgerView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     ExpenseShortcut(showLedger: nil)
                     SwipeExpenseCard()
+                    NavigationLink(value: LedgerRoute.paperReceipt) {
+                        Label("掃描紙本發票", systemImage: "qrcode.viewfinder")
+                            .font(SMKFont.body(15, weight: .bold))
+                            .frame(maxWidth: .infinity, minHeight: 46)
+                    }
+                    .buttonStyle(HardButtonStyle(fill: SMKColor.peach))
                     if let problem = store.storageProblem {
                         Text(problem).font(SMKFont.caption()).foregroundStyle(SMKColor.coral)
                     }
@@ -334,6 +341,7 @@ struct LedgerView: View {
             .background(SMKColor.paper.ignoresSafeArea())
             .endEditingOnTap()
             .navigationTitle("記帳").navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: LedgerRoute.self) { _ in ReceiptImportView().environmentObject(store) }
             .catalogShortcuts()
             .catalogDestinations()
         }
