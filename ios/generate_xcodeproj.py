@@ -12,7 +12,7 @@ def oid(name: str) -> str:
 APP_SOURCES = [
     "SaveMoneyKidApp.swift", "Theme.swift", "Models.swift",
     "OnboardingView.swift", "LegalView.swift", "HomeView.swift", "ProductDetailView.swift",
-    "CarrierView.swift", "SettingsView.swift", "LocalStore.swift", "ProductService.swift", "ImageCache.swift", "ExpenseViews.swift", "CartView.swift", "CatalogNavigation.swift", "DealTopics.swift", "CarrierCode.swift", "WeeklyReviewView.swift", "FeedbackView.swift", "AuthManager.swift", "SyncService.swift", "ReceiptQR.swift", "ReceiptImportView.swift", "AppearanceMode.swift", "AppLockState.swift", "AppLock.swift", "AppPasscodePolicy.swift", "AppPasscodeStorage.swift",
+    "CarrierView.swift", "SettingsView.swift", "LocalStore.swift", "ProductService.swift", "ImageCache.swift", "ExpenseViews.swift", "CartView.swift", "CatalogNavigation.swift", "DealTopics.swift", "CarrierCode.swift", "WeeklyReviewView.swift", "FeedbackView.swift", "AuthManager.swift", "ReceiptQR.swift", "ReceiptImportView.swift", "AppearanceMode.swift", "AppLockState.swift", "AppLock.swift", "AppPasscodePolicy.swift", "AppPasscodeStorage.swift", "MemberProfileDraft.swift", "MemberProfileDraftView.swift", "AccountDeletionPresentation.swift", "AccountDeletionEntryView.swift", "MemberAccountContract.swift", "MemberNativeWire.swift", "MemberNativeCoordinator.swift", "MemberScreenAccess.swift", "ConnectedMemberProfileView.swift", "ConnectedMemberDeletionView.swift",
 ]
 WIDGET_SOURCES = ["SaveMoneyKidWidget.swift", "../SaveMoneyKid/CarrierCode.swift"]
 
@@ -219,34 +219,14 @@ emit("\t\t};")
 emit("/* End PBXProject section */")
 emit()
 
-emit("/* Begin XCRemoteSwiftPackageReference section */")
-emit(f'\t\t{oid("spmpkg:gsignin")} /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */ = {{')
-emit("\t\t\tisa = XCRemoteSwiftPackageReference;")
-emit('\t\t\trepositoryURL = "https://github.com/google/GoogleSignIn-iOS";')
-emit("\t\t\trequirement = {")
-emit("\t\t\t\tkind = upToNextMajorVersion;")
-emit("\t\t\t\tminimumVersion = 7.0.0;")
-emit("\t\t\t};")
-emit("\t\t};")
-emit("/* End XCRemoteSwiftPackageReference section */")
-emit()
-emit("/* Begin XCSwiftPackageProductDependency section */")
-emit(f'\t\t{oid("spmprod:gsignin")} /* GoogleSignIn */ = {{')
-emit("\t\t\tisa = XCSwiftPackageProductDependency;")
-emit(f'\t\t\tpackage = {oid("spmpkg:gsignin")} /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */;')
-emit("\t\t\tproductName = GoogleSignIn;")
-emit("\t\t};")
-emit("/* End XCSwiftPackageProductDependency section */")
-emit()
-
 # ---- XCRemoteSwiftPackageReference ----
 emit("/* Begin XCRemoteSwiftPackageReference section */")
 emit(f'\t\t{oid("spmpkg:gsignin")} /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */ = {{')
 emit("\t\t\tisa = XCRemoteSwiftPackageReference;")
 emit('\t\t\trepositoryURL = "https://github.com/google/GoogleSignIn-iOS";')
 emit("\t\t\trequirement = {")
-emit("\t\t\t\tkind = upToNextMajorVersion;")
-emit("\t\t\t\tminimumVersion = 7.0.0;")
+emit("\t\t\t\tkind = exactVersion;")
+emit("\t\t\t\tversion = 9.2.0;")
 emit("\t\t\t};")
 emit("\t\t};")
 emit("/* End XCRemoteSwiftPackageReference section */")
@@ -326,10 +306,10 @@ APP_SETTINGS = {
     "CODE_SIGN_ENTITLEMENTS": "SaveMoneyKid/SaveMoneyKid.entitlements",
     "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
     "CODE_SIGN_STYLE": "Automatic",
-    "CURRENT_PROJECT_VERSION": "42",
+    "CURRENT_PROJECT_VERSION": "43",
     "INFOPLIST_FILE": "SaveMoneyKid/Info.plist",
     "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
-    "MARKETING_VERSION": "0.6.7",
+    "MARKETING_VERSION": "0.6.8",
     "PRODUCT_BUNDLE_IDENTIFIER": "tw.savemoneykid.app",
     "PRODUCT_NAME": "$(TARGET_NAME)",
     "SWIFT_EMIT_LOC_STRINGS": "YES",
@@ -339,10 +319,10 @@ APP_SETTINGS = {
 WIDGET_SETTINGS = {
     "CODE_SIGN_ENTITLEMENTS": "SaveMoneyKidWidget/SaveMoneyKidWidget.entitlements",
     "CODE_SIGN_STYLE": "Automatic",
-    "CURRENT_PROJECT_VERSION": "42",
+    "CURRENT_PROJECT_VERSION": "43",
     "INFOPLIST_FILE": "SaveMoneyKidWidget/Info.plist",
     "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
-    "MARKETING_VERSION": "0.6.7",
+    "MARKETING_VERSION": "0.6.8",
     "PRODUCT_BUNDLE_IDENTIFIER": "tw.savemoneykid.app.widget",
     "PRODUCT_NAME": "$(TARGET_NAME)",
     "SKIP_INSTALL": "YES",

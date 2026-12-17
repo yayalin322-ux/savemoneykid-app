@@ -6,6 +6,7 @@ struct SettingsView: View {
     @Binding var prefs: UserPreferences
     @AppStorage("smk.onboardingDone") private var onboardingDone = true
     @AppStorage(AppearanceMode.storageKey) private var appearanceRaw = AppearanceMode.system.rawValue
+    @Environment(\.memberScreenAccess) private var memberScreenAccess
     @EnvironmentObject private var auth: AuthManager
     @EnvironmentObject private var appLock: AppLockController
     @State private var showAppPasscodeSetup = false
@@ -61,8 +62,13 @@ struct SettingsView: View {
                 Label(profile.name.isEmpty ? profile.email : "\(profile.name)（\(profile.email)）",
                       systemImage: "person.crop.circle.fill")
                     .font(SMKFont.body(15, weight: .bold))
-                Text("記帳、購物車、設定和推薦的雲端同步即將開放；同步開始前會再跟你確認。")
+                Text(memberScreenAccess == nil
+                     ? "App 的基本資料目前只存這支手機。記帳、購物車、推薦偏好和使用習慣不會上傳到會員服務。"
+                     : "只有你選填的基本資料會在 App 與網站同步。記帳、購物車、推薦偏好和使用習慣不會上傳到會員服務。")
                     .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+                if profile.provider == "google", !profile.sub.isEmpty {
+                    supportRow("基本資料", systemImage: "person.text.rectangle", route: .memberProfile)
+                }
                 Button("登出") { auth.signOut() }
                     .frame(minHeight: 44)
                     .foregroundStyle(SMKColor.coral)
@@ -82,12 +88,14 @@ struct SettingsView: View {
                 .signInWithAppleButtonStyle(.whiteOutline)
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                Text("登入後，記帳、購物車和設定可以跟著帳號同步（即將開放）。")
+                Text("不登入也能使用記帳和購物車。Google 登入可使用會員基本資料與帳號管理。")
                     .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
                 if let error = auth.lastError {
                     Text(error).font(SMKFont.caption()).foregroundStyle(SMKColor.coral)
                 }
             }
+            Divider()
+            supportRow("申請刪除帳號", systemImage: "person.crop.circle.badge.minus", route: .accountDeletion)
         }
         .padding(14).hardCard()
     }
@@ -382,8 +390,8 @@ struct FAQView: View {
          "App 裡的商品和價格來自酷澎，每小時同步一次，實際售價與庫存以酷澎頁面為準。購買連結是分潤連結，不會影響你的購買價格。"),
         ("動畫回顧在哪裡？",
          "在「記帳」分頁的週／月／年統計卡，有紀錄的期間下方會出現「動畫回顧」。播放中可以把單段分享成圖片，或把整段回顧輸出成影片。"),
-        ("雲端同步什麼時候開放？",
-         "即將開放。開始同步前會再跟你確認，不會自動上傳任何資料。"),
+        ("哪些資料會和網站同步？",
+         "只有你登入後選擇儲存的性別、生日和職業。記帳、購物車、推薦偏好和使用習慣不會上傳。"),
         ("手機載具小工具安全嗎？",
          "載具條碼只存在手機裡，由你手動開啟才會顯示在桌面小工具。看得到你手機主畫面的人也看得到條碼，不用時可以先移除小工具。"),
     ]

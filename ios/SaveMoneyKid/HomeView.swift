@@ -3,12 +3,14 @@ import SwiftUI
 @MainActor
 struct RootView: View {
     @EnvironmentObject private var router: DeepLinkRouter
+    @EnvironmentObject private var auth: AuthManager
+    @Environment(\.memberScreenAccess) private var memberScreenAccess
     @State private var selection: Tab = .home
     @State private var prefs = UserPreferences.load()
     @State private var toolsPath = NavigationPath()
 
     enum Tab: Hashable { case home, deals, ledger, settings }
-    enum Tool: Hashable { case carrier, preferences, privacy, terms, feedback, faq }
+    enum Tool: Hashable { case carrier, preferences, privacy, terms, feedback, faq, memberProfile, accountDeletion }
 
     var body: some View {
         TabView(selection: $selection) {
@@ -56,6 +58,8 @@ struct RootView: View {
                 switch tool {
                 case .carrier: CarrierView().navigationTitle("手機載具").navigationBarTitleDisplayMode(.inline).catalogShortcuts()
                 case .preferences: SettingsView(prefs: $prefs).navigationTitle("偏好設定").navigationBarTitleDisplayMode(.inline).catalogShortcuts()
+                case .accountDeletion: memberDeletionDestination.navigationTitle("刪除帳號").navigationBarTitleDisplayMode(.inline)
+                case .memberProfile: memberProfileDestination.navigationTitle("基本資料").navigationBarTitleDisplayMode(.inline)
                 case .privacy: LegalDocumentView(title: "隱私權政策", text: LegalText.privacy)
                 case .terms: LegalDocumentView(title: "服務條款", text: LegalText.terms)
                 // 這兩個頁面自己已掛 catalogShortcuts,這裡再掛一次會讓右上角搜尋/購物車變兩組。
@@ -63,6 +67,26 @@ struct RootView: View {
                 case .faq: FAQView()
                 }
             }
+        }
+    }
+
+    @ViewBuilder private var memberProfileDestination: some View {
+        if let access = memberScreenAccess, let identity = auth.memberScreenIdentity {
+            ConnectedMemberProfileView(access: access, identity: identity).id(identity.generation)
+        } else {
+            MemberProfileDraftView()
+        }
+    }
+
+    @ViewBuilder private var memberDeletionDestination: some View {
+        if let access = memberScreenAccess {
+            if let identity = auth.memberScreenIdentity {
+                ConnectedMemberDeletionView(access: access, identity: identity).id(identity.generation)
+            } else {
+                AccountDeletionEntryView(status: .signedOut)
+            }
+        } else {
+            AccountDeletionEntryView()
         }
     }
 

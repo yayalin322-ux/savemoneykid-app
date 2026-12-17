@@ -5,7 +5,7 @@ enum LegalText {
     static let privacy = """
     【範本待確認】本文件為離線範本，尚未經開發者或法律專業確認，正式上線前請逐條核對。
 
-    一、你的個人資料只存在手機
+    一、留在手機上的資料
     你在「省錢屁孩日記」輸入的記帳紀錄、偏好設定、到價提醒目標、手機載具條碼，以及小工具使用的照片，全部只儲存在這支手機裡，不會上傳到任何伺服器。
     掃描紙本發票時，App 只在手機上讀取 QR Code。未確認的掃描不會寫入帳本，不另存影像或原始條碼內容；確認後才保留記帳資料及防止同張發票重複入帳所需的識別資料。
 
@@ -27,8 +27,13 @@ enum LegalText {
     七、刪除資料
     你可以隨時在 App 內清除個別資料；刪除 App 會一併移除所有本機資料（含小工具共享容器）。
 
-    八、聯絡方式
-    【待開發者補上聯絡方式】
+    八、會員帳號與網站同步
+    會員功能為選用。使用 Google 登入並通過驗證後，可以選填性別、生日、職業；按下儲存後會送到會員服務，供同一個 Google 帳號的網站與 App 讀取，後台也可看到。沒有按儲存，以前留在這支手機的草稿不會自動上傳。記帳、購物車、推薦偏好、發票和使用習慣不會用會員同步送到網站。
+    登入驗證使用 Google 帳號與短效登入憑證，不讀取 Google 信箱內容或聯絡人。你可以在會員設定提出刪除申請，並在系統顯示的 30 天期限內取消。到期會停用帳號並移除正式會員資料、已儲存的網站偏好及登入狀態；不會刪除 Google 帳號、手機的帳本或其他本機資料。服務商的備份保留方式請見網站隱私權政策。
+
+    九、網站隱私權政策與聯絡
+    savemoneykid.yayalin.com/privacy
+    hello@savemoneykid.tw
     """
 
     static let terms = """
@@ -82,7 +87,7 @@ struct LegalGateView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     Text("開始之前")
                         .font(SMKFont.title(26)).foregroundStyle(SMKColor.ink)
-                    Text("請先閱讀隱私權政策與服務條款。你的資料只存在這支手機，目前版本沒有連網功能。")
+                    Text("請先閱讀隱私權政策與服務條款。記帳資料留在這支手機。若開啟 Google 會員功能，只有你選擇儲存的基本資料會和網站同步。")
                         .font(SMKFont.body(14)).foregroundStyle(SMKColor.inkMuted)
                     section("隱私權政策", text: LegalText.privacy)
                     section("服務條款", text: LegalText.terms)

@@ -1,4 +1,4 @@
-# 省錢屁孩日記 iOS 原型 0.5
+# 省錢屁孩日記 iOS
 
 可編輯的 SwiftUI app 與 WidgetKit 小工具原始碼。這不是可安裝檔，也沒上架。`preview/` 內的 PNG 是 HTML 設計圖，不是模擬器或 iPhone 截圖。部份設計圖呈現流程構想，不代表 App 已有該畫面或操作。
 
@@ -10,7 +10,7 @@
 - 商品詳情的「你可能也會喜歡」在往下滑時分批加載，優先同分類，不重複展示同一商品。內建樣本看完就顯示結尾，真正持續載入新商品須有正式目錄與分頁介面。
 - 好康分享：直接分享該商品的酷澎連結（與購買同一網址），由 iOS 分享選單選擇接收對象。不帶記帳、載具、購物車或個人偏好。系統可用分享方式依設備與已安裝的 App 而異。
 - 底部分頁為首頁／逛好康／記帳／設定；設定頁內有手機載具、偏好設定，以及可隨時查看的隱私權政策與服務條款。使用者主動開啟桌面顯示後，主畫面小工具直接呈現條碼與小字碼值，沒有標題。App 內可即時預覽小工具會顯示的樣子（與桌面同一個版面元件），並自選三種外觀（照片底圖／品牌色卡片／深色沉穩），並可透過相片選擇器挑一張本機照片當底圖或裝飾；不選照片時以暖色漸層代替。條碼一律白底黑條，外觀只換底色與裝飾。小工具設計為預設全彩模式直接出示，其他顯示模式或隱私遮蔽時可切回 App 內條碼。可關閉桌面顯示，WidgetKit 更新可能延遲，若須立即遮住，先移除小工具。首次開啟若未完成問答，從小工具可先看載具，不會把問答標成完成。
-- App 內資料由 `UserDefaults` 保存在本機，沒有登入、後端、App 內跨裝置同步或蒐集資料。分享須由使用者在系統選單操作。
+- 記帳、購物車、推薦偏好與使用習慣留在本機。會員登入後選擇儲存的三項基本資料才與網站同步。分享須由使用者在系統選單操作。
 
 購物車不會同步酷澎，不能結帳。商品、價格、圖片、酷澎分潤連結與近 30 天價格走勢改接正式 API：`https://deals.yayalin.com/api/public/products`（每小時同步，純 GET 不帶個人資料，回應快取在本機 `smk-catalog-cache.json`，離線沿用上次同步）。購買按鈕顯示「前往購買」，導向該商品的酷澎分潤連結；分潤揭露只寫在隱私權政策與服務條款，不在按鈕旁標示。到價提醒正式啟用：直接輸入目標價，建議價取近 30 天最低價再低約 5%；每次同步價格時檢查，低於目標發本機通知（第一次儲存才請求通知權限）。注意：檢查只在 App 開啟或同步時進行，沒有背景排程，長時間不開 App 就不會即時提醒。隱私權政策與服務條款已加入連網、酷澎 CDN 圖片、分潤連結與本機通知的說明，仍標【範本待確認】。逛好康頂端可選優惠活動（依酷澎活動分類逛）、降價排行（較 30 天高點降幅排序）、歷史低點（目前即紀錄最低價）、好康日曆（與網站 /events 同一個 API：優惠碼、買一送一等檔期照日期標在月曆上，點日期看當天優惠與詳情）、最新收錄。全部來自正式商品 API，沒有任何範例或假資料。
 
@@ -53,6 +53,6 @@
 - 新手導覽:問答後第一次進 App 播四頁導覽(逛好康/手勢記帳/載具/動畫回顧),只播一次。設定頁新增通知區塊(降價自動通知、每天記帳提醒)、減少動畫效果開關、問題回報入口。
 - 問題回報 API v1:POST https://deals.yayalin.com/api/feedback,帶 Idempotency-Key(每筆草稿一個 UUID,重試沿用),body {content, category(bug/feedback/other), appVersion, platform(ios), clientTime},回 201(重試 200){id, createdAt, receiptToken};receiptToken 存 Keychain;GET /api/feedback/{id} 帶 Bearer token → {status(new/replied), replies[]},App 內「我的回報」顯示;表單提示勿填敏感資料。網站端上線前送出會得到「即將開放」提示。
 
-- Google 登入:Google Cloud 專案 savemoneykid-app(她的帳號,OAuth 同意畫面 App 名「省錢屁孩日記」、外部、支援與聯絡信箱 yayalin322@gmail.com);iOS 用戶端 Bundle ID tw.savemoneykid.app。App 端接 GoogleSignIn-iOS(SPM,7.0.0 upToNextMajor),Info.plist 寫 GIDClientID＋REVERSED_CLIENT_ID URL scheme;設定頁「帳號」卡可登入/登出,ID token 存 Keychain 預留換網站 session。雲端同步 API v1 契約見 SyncService.swift 註解(POST /api/auth/google 換 session;GET/PUT /api/sync/{ledger|cart|preferences} 全文件 last-write-wins,revision 409 重試;推薦資料伺服器推導);SyncService.enabled=false,網站端上線前 App 不上傳任何資料。
+- Google 會員：Bundle ID `tw.savemoneykid.app`，GoogleSignIn-iOS 固定 9.2.0。Release 使用正式網站的原生會員 API，只同步選填的性別、生日、職業，與刪除申請狀態。Debug 不會對正式站送出會員憑證。詳見 [會員 Release 候選](NATIVE-MEMBER-RELEASE.md)。
 
 - Sign in with Apple 與 Google 並列:entitlements 加 com.apple.developer.applesignin;帳號卡有官方 SignInWithAppleButton;Apple identity token 存 Keychain(姓名/email 只有第一次授權會給,之後用本機存的);第一次打開流程改為 法律頁 → 登入門(Google/Apple 登入或「先不登入,直接開始」)→ 問答 → 新手導覽 → 主畫面。Xcode 自動簽名會在下次建置時自動在 App ID 開 Sign in with Apple,不用手動上開發者入口。
