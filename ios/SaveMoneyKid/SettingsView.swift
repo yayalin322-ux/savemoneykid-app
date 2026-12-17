@@ -8,6 +8,7 @@ struct SettingsView: View {
     @AppStorage(AppearanceMode.storageKey) private var appearanceRaw = AppearanceMode.system.rawValue
     @EnvironmentObject private var auth: AuthManager
     @EnvironmentObject private var appLock: AppLockController
+    @State private var showAppPasscodeSetup = false
 
     var body: some View {
         ZStack {
@@ -159,21 +160,35 @@ struct SettingsView: View {
 
     private var appLockCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Toggle(isOn: Binding(get: { appLock.gate.enabled }, set: { value in
-                Task { await appLock.changeSetting(to: value) }
+            Toggle(isOn: Binding(get: { appLock.faceEnabled }, set: { value in
+                Task { await appLock.changeFaceSetting(to: value) }
             })) {
                 Label("Face ID 鎖定 App", systemImage: "faceid")
                     .font(SMKFont.body(15, weight: .bold))
             }
             .tint(SMKColor.coral)
             .disabled(appLock.gate.attempt != nil)
-            Text("離開 App 到背景後會上鎖。Face ID 無法辨識時，可使用 iPhone 裝置密碼。小工具不會一起上鎖。")
+            Text("開啟任一鎖定方式後，每次從背景回來都會上鎖。小工具不會一起上鎖。")
                 .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+            Divider()
+            Label("自訂 App 密碼", systemImage: "number").font(SMKFont.body(15, weight: .bold))
+            Text("獨立的 6 位數，可在 Face ID 讀不到時使用，也可單獨開啟。")
+                .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+            Button(appLock.passcodeEnabled ? "更改 App 密碼" : "設定 App 密碼") { showAppPasscodeSetup = true }
+                .buttonStyle(HardButtonStyle(fill: SMKColor.peach, isEnabled: appLock.gate.attempt == nil))
+                .disabled(appLock.gate.attempt != nil)
+            if appLock.passcodeEnabled {
+                Button("關閉 App 密碼") { Task { await appLock.disablePasscode() } }
+                    .font(SMKFont.body(14, weight: .semibold)).foregroundStyle(SMKColor.coral)
+                    .frame(minHeight: 44)
+                    .disabled(appLock.gate.attempt != nil)
+            }
             if let message = appLock.message {
                 Text(message).font(SMKFont.caption()).foregroundStyle(SMKColor.coral)
             }
         }
         .padding(16).hardCard()
+        .sheet(isPresented: $showAppPasscodeSetup) { AppPasscodeEntry(purpose: .setup).environmentObject(appLock) }
     }
 
     // MARK: 記帳
