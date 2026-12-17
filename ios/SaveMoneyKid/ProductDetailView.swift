@@ -51,13 +51,12 @@ struct ProductDetailView: View {
                     Text(problem).font(SMKFont.caption()).foregroundStyle(SMKColor.coral)
                 }
                 Button {
-                    store.setQuantity(quantity + 1, for: product.id)
-                    flyToCart()
+                    if store.setQuantity(quantity + 1, for: product.id) { flyToCart() }
                 } label: {
                     Label(quantity == LocalData.maxQuantity ? "已達數量上限" : "加入購物車", systemImage: "cart.badge.plus")
                 }
-                .buttonStyle(HardButtonStyle(isEnabled: quantity < LocalData.maxQuantity))
-                .disabled(quantity >= LocalData.maxQuantity)
+                .buttonStyle(HardButtonStyle(isEnabled: store.readState.allowsWrites && quantity < LocalData.maxQuantity))
+                .disabled(!store.readState.allowsWrites || quantity >= LocalData.maxQuantity)
                 if quantity > 0 {
                     Text("購物車內已有 \(quantity) 件").font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
                 }

@@ -15,16 +15,20 @@ struct CartView: View {
                 if let problem = store.storageProblem {
                     Text(problem).font(SMKFont.caption()).foregroundStyle(SMKColor.coral)
                 }
-                if rows.isEmpty {
+                if store.readState == .loading {
+                    ProgressView("正在讀取購物車")
+                } else if store.readState == .unreadable {
+                    EmptyView() // Already reported above; unreadable data is not an empty cart.
+                } else if rows.isEmpty {
                     ContentUnavailableView("購物車還是空的", systemImage: "cart", description: Text("在商品詳情點「加入購物車」。"))
                 } else {
                     Text("左滑商品可以移除。").font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
                     ForEach(rows) { row in
-                        SwipeToRemove(remove: { store.setQuantity(0, for: row.id) }) {
+                        SwipeToRemove(remove: { _ = store.setQuantity(0, for: row.id) }) {
                             cartRow(row)
                         }
                         .accessibilityAction(named: "從購物車移除") {
-                            withAnimation(.smkSpring) { store.setQuantity(0, for: row.id) }
+                            withAnimation(.smkSpring) { _ = store.setQuantity(0, for: row.id) }
                         }
                     }
                     VStack(alignment: .leading, spacing: 5) {
@@ -75,7 +79,7 @@ struct CartView: View {
                         .font(SMKFont.body(14, weight: .semibold)).foregroundStyle(SMKColor.coral)
                     Stepper(value: Binding(
                         get: { store.quantity(for: row.id) },
-                        set: { store.setQuantity($0, for: row.id) }
+                        set: { _ = store.setQuantity($0, for: row.id) }
                     ), in: 1...LocalData.maxQuantity) {
                         Text("數量：\(row.quantity)")
                     }

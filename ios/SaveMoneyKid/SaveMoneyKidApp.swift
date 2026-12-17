@@ -89,11 +89,15 @@ struct SaveMoneyKidApp: App {
             .environment(\.memberScreenAccess, memberNative?.screenAccess)
             .environmentObject(appLock)
             .task {
+                await store.loadIfNeeded()
                 await catalog.loadIfNeeded()
                 await events.loadIfNeeded()
                 await auth.restore()
             }
             .onChange(of: auth.identityGeneration) { _, _ in memberNative?.identityDidChange() }
+            .onChange(of: store.readState) { _, _ in
+                if scenePhase == .active { updateLedgerReminder() }
+            }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background { appLock.backgrounded() }
                 guard phase == .active else { return }
@@ -105,9 +109,7 @@ struct SaveMoneyKidApp: App {
                     UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
                 }
                 // 提醒時間跟著她的活躍時段走
-                if UserPreferences.load().ledgerReminder == true {
-                    LedgerReminder.setEnabled(true, hour: NotificationTiming.activeHour(expenses: store.data.expenses))
-                }
+                updateLedgerReminder()
             }
             .onOpenURL { url in
                 if GIDSignIn.sharedInstance.handle(url) { return }
@@ -115,6 +117,11 @@ struct SaveMoneyKidApp: App {
             }
         }
     }
+    private func updateLedgerReminder() {
+        guard store.readState.allowsWrites, UserPreferences.load().ledgerReminder == true else { return }
+        LedgerReminder.setEnabled(true, hour: NotificationTiming.activeHour(expenses: store.data.expenses))
+    }
+
 }
 
 /// 深連結路由:

@@ -12,8 +12,9 @@ def oid(name: str) -> str:
 APP_SOURCES = [
     "SaveMoneyKidApp.swift", "Theme.swift", "Models.swift",
     "OnboardingView.swift", "LegalView.swift", "HomeView.swift", "ProductDetailView.swift",
-    "CarrierView.swift", "SettingsView.swift", "SettingsArea.swift", "LocalStore.swift", "ProductService.swift", "ImageCache.swift", "ExpenseViews.swift", "CartView.swift", "CatalogNavigation.swift", "DealTopics.swift", "CarrierCode.swift", "WeeklyReviewView.swift", "FeedbackView.swift", "AuthManager.swift", "ReceiptQR.swift", "ReceiptImportView.swift", "AppearanceMode.swift", "AppLockState.swift", "AppLock.swift", "AppPasscodePolicy.swift", "AppPasscodeStorage.swift", "MemberProfileDraft.swift", "MemberProfileDraftView.swift", "AccountDeletionPresentation.swift", "AccountDeletionEntryView.swift", "MemberAccountContract.swift", "MemberNativeWire.swift", "MemberNativeCoordinator.swift", "MemberScreenAccess.swift", "ConnectedMemberProfileView.swift", "ConnectedMemberDeletionView.swift",
+    "CarrierView.swift", "SettingsView.swift", "SettingsArea.swift", "LocalStore.swift", "ProductService.swift", "ImageCache.swift", "ExpenseViews.swift", "PiggyMotion.swift", "LedgerMascotView.swift", "CartView.swift", "CatalogNavigation.swift", "DealTopics.swift", "CarrierCode.swift", "WeeklyReviewView.swift", "FeedbackView.swift", "AuthManager.swift", "ReceiptQR.swift", "ReceiptImportView.swift", "AppearanceMode.swift", "AppLockState.swift", "AppLock.swift", "AppPasscodePolicy.swift", "AppPasscodeStorage.swift", "MemberProfileDraft.swift", "MemberProfileDraftView.swift", "AccountDeletionPresentation.swift", "AccountDeletionEntryView.swift", "MemberAccountContract.swift", "MemberNativeWire.swift", "MemberNativeCoordinator.swift", "MemberScreenAccess.swift", "ConnectedMemberProfileView.swift", "ConnectedMemberDeletionView.swift",
 ]
+APP_ASSETS = ["MascotAssets.xcassets"]
 WIDGET_SOURCES = ["SaveMoneyKidWidget.swift", "../SaveMoneyKid/CarrierCode.swift"]
 
 L = []
@@ -33,6 +34,8 @@ emit()
 emit("/* Begin PBXBuildFile section */")
 for f in APP_SOURCES + WIDGET_SOURCES:
     emit(f'\t\t{oid("bf:"+f)} /* {f} in Sources */ = {{isa = PBXBuildFile; fileRef = {oid("fr:"+f)} /* {f} */; }};')
+for asset in APP_ASSETS:
+    emit(f'\t\t{oid("bf:"+asset)} /* {asset} in Resources */ = {{isa = PBXBuildFile; fileRef = {oid("fr:"+asset)} /* {asset} */; }};')
 emit(f'\t\t{oid("bf:embed-appex")} /* SaveMoneyKidWidget.appex in Embed App Extensions */ = {{isa = PBXBuildFile; fileRef = {oid("prod:widget")} /* SaveMoneyKidWidget.appex */; settings = {{ATTRIBUTES = (RemoveHeadersOnCopy, ); }}; }};')
 emit(f'\t\t{oid("bf:gsignin")} /* GoogleSignIn in Frameworks */ = {{isa = PBXBuildFile; productRef = {oid("spmprod:gsignin")} /* GoogleSignIn */; }};')
 emit("/* End PBXBuildFile section */")
@@ -72,6 +75,8 @@ for f in APP_SOURCES:
     emit(f'\t\t{oid("fr:"+f)} /* {f} */ = {{isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = {f}; sourceTree = "<group>"; }};')
 for f in WIDGET_SOURCES:
     emit(f'\t\t{oid("fr:"+f)} /* {f} */ = {{isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = {f}; sourceTree = "<group>"; }};')
+for asset in APP_ASSETS:
+    emit(f'\t\t{oid("fr:"+asset)} /* {asset} */ = {{isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = {asset}; sourceTree = "<group>"; }};')
 emit(f'\t\t{oid("fr:app-plist")} /* Info.plist */ = {{isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; }};')
 emit(f'\t\t{oid("fr:widget-plist")} /* Info.plist */ = {{isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; }};')
 emit(f'\t\t{oid("prod:app")} /* SaveMoneyKid.app */ = {{isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SaveMoneyKid.app; sourceTree = BUILT_PRODUCTS_DIR; }};')
@@ -110,6 +115,8 @@ emit("\t\t\tisa = PBXGroup;")
 emit("\t\t\tchildren = (")
 for f in APP_SOURCES:
     emit(f'\t\t\t\t{oid("fr:"+f)} /* {f} */,')
+for asset in APP_ASSETS:
+    emit(f'\t\t\t\t{oid("fr:"+asset)} /* {asset} */,')
 emit(f'\t\t\t\t{oid("fr:app-plist")} /* Info.plist */,')
 emit("\t\t\t);")
 emit("\t\t\tpath = SaveMoneyKid;")
@@ -249,6 +256,9 @@ for t in ("app", "widget"):
     emit("\t\t\tisa = PBXResourcesBuildPhase;")
     emit("\t\t\tbuildActionMask = 2147483647;")
     emit("\t\t\tfiles = (")
+    if t == "app":
+        for asset in APP_ASSETS:
+            emit(f'\t\t\t\t{oid("bf:"+asset)} /* {asset} in Resources */,')
     emit("\t\t\t);")
     emit("\t\t\trunOnlyForDeploymentPostprocessing = 0;")
     emit("\t\t};")
@@ -306,10 +316,10 @@ APP_SETTINGS = {
     "CODE_SIGN_ENTITLEMENTS": "SaveMoneyKid/SaveMoneyKid.entitlements",
     "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
     "CODE_SIGN_STYLE": "Automatic",
-    "CURRENT_PROJECT_VERSION": "43",
+    "CURRENT_PROJECT_VERSION": "44",
     "INFOPLIST_FILE": "SaveMoneyKid/Info.plist",
     "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
-    "MARKETING_VERSION": "0.6.8",
+    "MARKETING_VERSION": "0.6.9",
     "PRODUCT_BUNDLE_IDENTIFIER": "tw.savemoneykid.app",
     "PRODUCT_NAME": "$(TARGET_NAME)",
     "SWIFT_EMIT_LOC_STRINGS": "YES",
@@ -319,10 +329,10 @@ APP_SETTINGS = {
 WIDGET_SETTINGS = {
     "CODE_SIGN_ENTITLEMENTS": "SaveMoneyKidWidget/SaveMoneyKidWidget.entitlements",
     "CODE_SIGN_STYLE": "Automatic",
-    "CURRENT_PROJECT_VERSION": "43",
+    "CURRENT_PROJECT_VERSION": "44",
     "INFOPLIST_FILE": "SaveMoneyKidWidget/Info.plist",
     "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
-    "MARKETING_VERSION": "0.6.8",
+    "MARKETING_VERSION": "0.6.9",
     "PRODUCT_BUNDLE_IDENTIFIER": "tw.savemoneykid.app.widget",
     "PRODUCT_NAME": "$(TARGET_NAME)",
     "SKIP_INSTALL": "YES",

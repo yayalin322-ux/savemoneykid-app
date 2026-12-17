@@ -2,7 +2,7 @@ import Foundation
 import Combine
 import UserNotifications
 
-enum ExpenseCategory: String, Codable, CaseIterable, Identifiable {
+enum ExpenseCategory: String, Codable, CaseIterable, Identifiable, Sendable {
     // 既有 case 的 rawValue 不可改動,舊紀錄靠它解碼。
     case breakfast = "早餐", lunch = "午餐", dinner = "晚餐"
     case drinks = "飲料", snack = "點心", food = "其他飲食"
@@ -55,7 +55,7 @@ enum ExpenseCategory: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-struct Expense: Identifiable, Codable {
+struct Expense: Identifiable, Codable, Sendable {
     var id = UUID()
     var amount: Int
     var category: ExpenseCategory
@@ -81,7 +81,7 @@ struct CartRow: Identifiable {
     var subtotal: Int { product.price * quantity }
 }
 
-struct LocalData: Codable {
+struct LocalData: Codable, Sendable {
     var expenses: [Expense] = []
     var cartQuantities: [String: Int] = [:]
 
@@ -106,24 +106,37 @@ struct LocalData: Codable {
 
 @MainActor
 final class LocalStore: ObservableObject {
-    @Published private(set) var data: LocalData
+    @Published private(set) var data = LocalData()
     @Published private(set) var storageProblem: String?
+    @Published private(set) var readState = LedgerReadState.loading
     private let defaults: UserDefaults
     private let key = "smk.localData.v1"
-    private var canWrite = true
+    private var started = false
 
-    /// Device-local app storage. No network calls or account integration.
-    init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-        if let saved = defaults.data(forKey: key) {
-            do { data = try JSONDecoder().decode(LocalData.self, from: saved) }
-            catch {
-                data = LocalData()
-                canWrite = false
-                storageProblem = "無法讀取已儲存的資料，暫停寫入以保留原資料。"
-            }
+    /// Foundation documents UserDefaults as thread-safe. This wrapper is read-only, and boot gates
+    /// every app write until the snapshot has been decoded on a background task.
+    private struct BootSource: @unchecked Sendable {
+        let defaults: UserDefaults
+        let key: String
+        func read() -> LocalData? {
+            LedgerSnapshotDecoder.decode(defaults.object(forKey: key), empty: { LocalData() })
+        }
+    }
+
+    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+
+    /// No minimum spinner duration. A completed read transitions immediately; failure retains bytes.
+    func loadIfNeeded() async {
+        guard !started else { return }
+        started = true
+        let input = BootSource(defaults: defaults, key: key)
+        let snapshot = await Task.detached(priority: .userInitiated) { input.read() }.value
+        if let snapshot {
+            data = snapshot
+            readState = .ready
         } else {
-            data = LocalData()
+            storageProblem = "無法讀取已儲存的資料，暫停寫入以保留原資料。"
+            readState = .unreadable
         }
     }
 
@@ -143,6 +156,7 @@ final class LocalStore: ObservableObject {
     enum ReceiptSaveResult { case saved, duplicate, invalid, unavailable }
 
     func savePaperReceipt(key receiptKey: String, total: Int, entries: [Expense]) -> ReceiptSaveResult {
+        guard readState.allowsWrites else { return .unavailable }
         let ids = Set(entries.map(\.id))
         guard ids.count == entries.count, !data.expenses.contains(where: { ids.contains($0.id) }),
               entries.allSatisfy({ $0.paperReceiptKey == receiptKey && $0.note.count <= 120 }) else { return .invalid }
@@ -167,15 +181,16 @@ final class LocalStore: ObservableObject {
         min(LocalData.maxQuantity, max(0, data.cartQuantities[id, default: 0]))
     }
 
-    func setQuantity(_ quantity: Int, for id: String) {
+    @discardableResult
+    func setQuantity(_ quantity: Int, for id: String) -> Bool {
         var next = data
         next.setQuantity(quantity, for: id)
-        commit(next)
+        return commit(next)
     }
 
     @discardableResult
     private func commit(_ next: LocalData) -> Bool {
-        guard canWrite else { return false }
+        guard readState.allowsWrites else { return false }
         guard let encoded = try? JSONEncoder().encode(next) else {
             storageProblem = "這次沒有存成功，請再試一次。"
             return false

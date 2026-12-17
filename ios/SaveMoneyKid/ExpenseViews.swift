@@ -28,9 +28,11 @@ struct ExpenseEditor: View {
     @State private var note: String
     @State private var date: Date
     let draft: ExpenseDraft
+    let onSaved: ((LedgerSaveMoment) -> Void)?
 
-    init(draft: ExpenseDraft) {
+    init(draft: ExpenseDraft, onSaved: ((LedgerSaveMoment) -> Void)? = nil) {
         self.draft = draft
+        self.onSaved = onSaved
         _amount = State(initialValue: draft.entry.map { String($0.amount) } ?? "")
         _category = State(initialValue: draft.entry?.category)
         _note = State(initialValue: draft.isRepeat ? "" : (draft.entry?.note ?? ""))
@@ -43,7 +45,7 @@ struct ExpenseEditor: View {
         guard let frequent = UserPreferences.load().quickExpenseCategory else { return ExpenseCategory.allCases }
         return [frequent] + ExpenseCategory.allCases.filter { $0 != frequent }
     }
-    private var canSave: Bool { Expense.validAmount(amount) != nil && category != nil && note.count <= 120 }
+    private var canSave: Bool { store.readState.allowsWrites && Expense.validAmount(amount) != nil && category != nil && note.count <= 120 }
 
     var body: some View {
         NavigationStack {
@@ -126,20 +128,26 @@ struct ExpenseEditor: View {
         entry.category = category
         entry.note = trimmedNote
         entry.date = date
-        if store.save(entry) { dismiss() }
+        if store.save(entry) { onSaved?(isEdit ? .edit : .newEntry); dismiss() }
     }
 }
 
 struct ExpenseShortcut: View {
     @EnvironmentObject private var store: LocalStore
     @State private var draft: ExpenseDraft?
+    @State private var savedMoment: LedgerSaveMoment?
     let showLedger: (() -> Void)?
+    var onSaved: ((LedgerSaveMoment) -> Void)? = nil
 
     private var latest: Expense? { store.data.expenses.last }
 
     var body: some View {
         Group {
-            if let showLedger {
+            if store.readState == .loading {
+                Text("正在讀取本機帳本").font(SMKFont.caption()).padding(14).hardCard()
+            } else if !store.readState.allowsWrites {
+                Text(store.storageProblem ?? "本機帳本目前無法讀取。").font(SMKFont.caption()).padding(14).hardCard()
+            } else if let showLedger {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
                         Text("本月支出").font(SMKFont.heading(16))
@@ -167,7 +175,11 @@ struct ExpenseShortcut: View {
             }
         }
         .foregroundStyle(SMKColor.ink)
-        .sheet(item: $draft) { ExpenseEditor(draft: $0).environmentObject(store) }
+        .sheet(item: $draft, onDismiss: {
+            if let savedMoment { self.savedMoment = nil; onSaved?(savedMoment) }
+        }) { item in
+            ExpenseEditor(draft: item, onSaved: { savedMoment = $0 }).environmentObject(store)
+        }
     }
 
     private var newExpenseButton: some View {
@@ -205,6 +217,10 @@ struct ExpenseShortcut: View {
 
 struct LedgerView: View {
     @EnvironmentObject private var store: LocalStore
+    @State private var savedByEditor: LedgerSaveMoment?
+    @State private var celebration: Celebration?
+    private struct Celebration { let id = UUID(); let moment: LedgerSaveMoment }
+    private var allowsAnimation: Bool { UserPreferences.load().reduceAnimations != true }
     @State private var period: ExpensePeriod = .month
     @State private var offset = 0
     @State private var edit: ExpenseDraft?
@@ -270,73 +286,23 @@ struct LedgerView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    ExpenseShortcut(showLedger: nil)
-                    SwipeExpenseCard()
-                    NavigationLink(value: LedgerRoute.paperReceipt) {
-                        Label("掃描紙本發票", systemImage: "qrcode.viewfinder")
-                            .font(SMKFont.body(15, weight: .bold))
-                            .frame(maxWidth: .infinity, minHeight: 46)
-                    }
-                    .buttonStyle(HardButtonStyle(fill: SMKColor.peach))
-                    if let problem = store.storageProblem {
-                        Text(problem).font(SMKFont.caption()).foregroundStyle(SMKColor.coral)
-                    }
-                    overview
-                    reminderCard
-                    if !recommendations.isEmpty {
-                        Text("看帳推好康").font(SMKFont.heading())
-                        Text("依你這個月的記帳分類，從本站商品挑的；點進去看價格走勢。")
-                            .font(SMKFont.caption(13)).foregroundStyle(SMKColor.inkMuted)
-                        ForEach(recommendations) { item in
-                            NavigationLink(value: item) { ProductCard(product: item) }.buttonStyle(.plain)
-                        }
-                    }
-                    Text("支出明細").font(SMKFont.heading())
-                    if entries.isEmpty {
-                        Text("這段期間還沒有支出紀錄。").foregroundStyle(SMKColor.inkMuted)
-                    }
-                    ForEach(groupedEntries) { group in
-                        Text(group.label).font(SMKFont.heading(15)).foregroundStyle(SMKColor.inkMuted)
-                            .padding(.top, 6)
-                        ForEach(group.items) { entry in
-                            SwipeToRemove(remove: { store.removeExpense(entry.id) }) {
-                            HStack(spacing: 10) {
-                                Image(systemName: entry.category.icon)
-                                    .font(.system(size: 15))
-                                    .frame(width: 36, height: 36)
-                                    .background(SMKColor.yellow, in: Circle())
-                                    .overlay(Circle().stroke(SMKColor.ink, lineWidth: 1.5))
-                                Button { edit = ExpenseDraft(entry: entry) } label: {
-                                    HStack {
-                                        VStack(alignment: .leading, spacing: 3) {
-                                            Text(entry.subcategory.map { "\(entry.category.rawValue) · \($0)" } ?? entry.category.rawValue)
-                                                .font(SMKFont.body(15, weight: .bold))
-                                            HStack(spacing: 6) {
-                                                Text(entry.date, format: .dateTime.hour().minute())
-                                                if !entry.note.isEmpty { Text("· \(entry.note)").lineLimit(1) }
-                                            }
-                                            .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
-                                        }
-                                        Spacer(minLength: 8)
-                                        Text("NT$\(entry.amount.formatted())").font(SMKFont.body(15, weight: .bold))
-                                    }
-                                    .frame(minHeight: 44).contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityHint("編輯這筆支出")
-                                Button(role: .destructive) { deleting = entry } label: {
-                                    Image(systemName: "trash").frame(width: 44, height: 44)
-                                }
-                                .buttonStyle(.plain).foregroundStyle(SMKColor.coral)
-                                .accessibilityLabel("刪除\(entry.category.rawValue)支出")
-                            }
-                            .padding(10).hardCard()
-                            }
-                        }
+                    switch store.readState.presentation(hasEntries: !entries.isEmpty) {
+                    case .loading: loadingCard
+                    case .unreadable:
+                        Text(store.storageProblem ?? "目前無法讀取這支手機的帳本。")
+                            .font(SMKFont.body(14)).padding(16).hardCard()
+                    case .empty, .entries: loadedLedger
                     }
                 }
                 .foregroundStyle(SMKColor.ink)
                 .padding(16).padding(.bottom, 24)
+            }
+            .overlay(alignment: .bottom) { successOverlay }
+            .onDisappear { celebration = nil }
+            .task(id: celebration?.id) {
+                guard let id = celebration?.id else { return }
+                do { try await Task.sleep(for: PiggyMotion.successDisplay) } catch { return }
+                if celebration?.id == id { celebration = nil }
             }
             .background(SMKColor.paper.ignoresSafeArea())
             .endEditingOnTap()
@@ -345,12 +311,117 @@ struct LedgerView: View {
             .catalogShortcuts()
             .catalogDestinations()
         }
-        .sheet(item: $edit) { ExpenseEditor(draft: $0).environmentObject(store) }
+        .sheet(item: $edit, onDismiss: {
+            if let savedByEditor { self.savedByEditor = nil; celebrate(savedByEditor) }
+        }) { item in
+            ExpenseEditor(draft: item, onSaved: { savedByEditor = $0 }).environmentObject(store)
+        }
         .confirmationDialog("要刪除這筆支出嗎？", isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }
         ), titleVisibility: .visible, presenting: deleting) { entry in
             Button("刪除", role: .destructive) { store.removeExpense(entry.id); deleting = nil }
         }
+    }
+
+    private var loadingCard: some View {
+        VStack(spacing: 6) {
+            LedgerMascotView(motion: .running, animationAllowed: allowsAnimation)
+            Text("正在讀取記帳紀錄").font(SMKFont.heading(15))
+        }
+        .frame(maxWidth: .infinity).padding(16).hardCard()
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var loadedLedger: some View {
+        ExpenseShortcut(showLedger: nil, onSaved: celebrate)
+        SwipeExpenseCard(onSaved: { celebrate(.newEntry) })
+        NavigationLink(value: LedgerRoute.paperReceipt) {
+            Label("掃描紙本發票", systemImage: "qrcode.viewfinder")
+                .font(SMKFont.body(15, weight: .bold))
+                .frame(maxWidth: .infinity, minHeight: 46)
+        }
+        .buttonStyle(HardButtonStyle(fill: SMKColor.peach))
+        if let problem = store.storageProblem {
+            Text(problem).font(SMKFont.caption()).foregroundStyle(SMKColor.coral)
+        }
+        overview
+        reminderCard
+        if !recommendations.isEmpty {
+            Text("看帳推好康").font(SMKFont.heading())
+            Text("依你這個月的記帳分類，從本站商品挑的；點進去看價格走勢。")
+                .font(SMKFont.caption(13)).foregroundStyle(SMKColor.inkMuted)
+            ForEach(recommendations) { item in
+                NavigationLink(value: item) { ProductCard(product: item) }.buttonStyle(.plain)
+            }
+        }
+        Text("支出明細").font(SMKFont.heading())
+        if entries.isEmpty {
+            VStack(spacing: 8) {
+                LedgerMascotView(motion: .seated, animationAllowed: allowsAnimation)
+                Text("這段期間還沒有支出紀錄。").foregroundStyle(SMKColor.inkMuted)
+                Button { edit = ExpenseDraft() } label: { Label("記一筆", systemImage: "plus") }
+                    .buttonStyle(HardButtonStyle()).frame(maxWidth: 180)
+            }.frame(maxWidth: .infinity).padding(16).hardCard()
+        }
+        ForEach(groupedEntries) { group in
+            Text(group.label).font(SMKFont.heading(15)).foregroundStyle(SMKColor.inkMuted)
+                .padding(.top, 6)
+            ForEach(group.items) { entry in
+                SwipeToRemove(remove: { store.removeExpense(entry.id) }) {
+                HStack(spacing: 10) {
+                    Image(systemName: entry.category.icon)
+                        .font(.system(size: 15))
+                        .frame(width: 36, height: 36)
+                        .background(SMKColor.yellow, in: Circle())
+                        .overlay(Circle().stroke(SMKColor.ink, lineWidth: 1.5))
+                    Button { edit = ExpenseDraft(entry: entry) } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(entry.subcategory.map { "\(entry.category.rawValue) · \($0)" } ?? entry.category.rawValue)
+                                    .font(SMKFont.body(15, weight: .bold))
+                                HStack(spacing: 6) {
+                                    Text(entry.date, format: .dateTime.hour().minute())
+                                    if !entry.note.isEmpty { Text("· \(entry.note)").lineLimit(1) }
+                                }
+                                .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+                            }
+                            Spacer(minLength: 8)
+                            Text("NT$\(entry.amount.formatted())").font(SMKFont.body(15, weight: .bold))
+                        }
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("編輯這筆支出")
+                    Button(role: .destructive) { deleting = entry } label: {
+                        Image(systemName: "trash").frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.plain).foregroundStyle(SMKColor.coral)
+                    .accessibilityLabel("刪除\(entry.category.rawValue)支出")
+                }
+                .padding(10).hardCard()
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var successOverlay: some View {
+        if let celebration {
+            VStack(spacing: 4) {
+                LedgerMascotView(motion: .success, animationAllowed: allowsAnimation)
+                Text(celebration.moment.title).font(SMKFont.heading(15))
+            }
+            .foregroundStyle(SMKColor.ink)
+            .padding(.horizontal, 16).padding(.bottom, 12)
+            .hardCard(fill: SMKColor.peach)
+            .padding(.bottom, 16).allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .id(celebration.id)
+        }
+    }
+
+    private func celebrate(_ moment: LedgerSaveMoment) {
+        celebration = Celebration(moment: moment)
+        if UIAccessibility.isVoiceOverRunning { UIAccessibility.post(notification: .announcement, argument: moment.title) }
     }
 
     private struct DayGroup: Identifiable {
@@ -725,6 +796,7 @@ struct AmountDialRow: View {
 // MARK: - 手勢記帳:輸入金額後,滑到分類原地出現圓形細分選單;轉到扇區放開存細分、放中間不選、滑出圓外取消
 struct SwipeExpenseCard: View {
     @EnvironmentObject private var store: LocalStore
+    var onSaved: (() -> Void)? = nil
     @State private var amount = ""
     @State private var dialActive = false
     @State private var activeCategory: ExpenseCategory?
@@ -978,6 +1050,7 @@ struct SwipeExpenseCard: View {
             amountFocused = false
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             AudioServicesPlaySystemSound(SystemSoundID(1057)) // 柔和提示音
+            onSaved?()
         } else {
             hint = "沒有存成功，請再試一次。"
         }
