@@ -37,6 +37,7 @@
 		487E7E9B348C0252C8ED1CBF /* AppPasscodeStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70B336BF0F2B77F83FBC8182 /* AppPasscodeStorage.swift */; };
 		60EBF57817D6B2908C7AB28A /* SaveMoneyKidWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D8AA4C17A70FCB834323E7B /* SaveMoneyKidWidget.swift */; };
 		C1CBC30DC779251F679FCAD4 /* ../SaveMoneyKid/CarrierCode.swift in Sources */ = {isa = PBXBuildFile; fileRef = D348B9D575371AC872110C0C /* ../SaveMoneyKid/CarrierCode.swift */; };
+		443E06B119C9E2E42C49DCEB /* MascotAssets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5AE84BA48ABA48B85E8677A3 /* MascotAssets.xcassets */; };
 		93AE8AB03F1F4525CCD44791 /* SaveMoneyKidWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = C1786EF94D3C5327AE89784E /* SaveMoneyKidWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		DC92D809FC25321B88EC5E3D /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = 310D1EC4CE7A3000E671D351 /* GoogleSignIn */; };
 /* End PBXBuildFile section */
@@ -96,6 +97,7 @@
 		70B336BF0F2B77F83FBC8182 /* AppPasscodeStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPasscodeStorage.swift; sourceTree = "<group>"; };
 		5D8AA4C17A70FCB834323E7B /* SaveMoneyKidWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaveMoneyKidWidget.swift; sourceTree = "<group>"; };
 		D348B9D575371AC872110C0C /* ../SaveMoneyKid/CarrierCode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../SaveMoneyKid/CarrierCode.swift; sourceTree = "<group>"; };
+		5AE84BA48ABA48B85E8677A3 /* MascotAssets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = MascotAssets.xcassets; sourceTree = "<group>"; };
 		6FB7379FCFB460EA3C9528A7 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		CD3E27422D047630F235B8B6 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		1778212E1BFE112AAEEDE042 /* SaveMoneyKid.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SaveMoneyKid.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -161,6 +163,7 @@
 				1DB22B635F1662867EC935FC /* AppLock.swift */,
 				B50BF38F9F85D1E330916148 /* AppPasscodePolicy.swift */,
 				70B336BF0F2B77F83FBC8182 /* AppPasscodeStorage.swift */,
+				5AE84BA48ABA48B85E8677A3 /* MascotAssets.xcassets */,
 				6FB7379FCFB460EA3C9528A7 /* Info.plist */,
 			);
 			path = SaveMoneyKid;
@@ -308,6 +311,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				443E06B119C9E2E42C49DCEB /* MascotAssets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

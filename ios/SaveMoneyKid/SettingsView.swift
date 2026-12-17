@@ -355,18 +355,38 @@ struct SettingsView: View {
         return "v\(version)（\(build)）"
     }
 
+    private var aboutIntro: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text("省錢屁孩日記")
+                .font(SMKFont.heading(19))
+                .foregroundStyle(SMKColor.ink)
+                .accessibilityAddTraits(.isHeader)
+            Text("找好康、追降價，也記下日常開銷。")
+                .font(SMKFont.caption(13))
+                .foregroundStyle(SMKColor.inkMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     private var aboutCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("省錢屁孩日記").font(SMKFont.body(15, weight: .bold))
-                Spacer()
-                Text(appVersion).font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+            HStack(spacing: 13) {
+                Image("PiggyMascot")
+                    .renderingMode(.original)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 64, height: 64)
+                    .accessibilityLabel("存錢小豬吉祥物")
+                aboutIntro
             }
+            Divider().padding(.vertical, 2)
             Text("記帳、購物車與設定只存在這支手機；商品與價格每小時由本站同步。")
                 .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
             Text("購買按鈕會開啟酷澎分潤連結。")
                 .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+            Text(appVersion).font(SMKFont.caption(11)).foregroundStyle(SMKColor.inkMuted)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14).hardCard()
     }
 }
