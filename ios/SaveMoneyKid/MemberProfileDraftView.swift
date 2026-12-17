@@ -63,7 +63,9 @@ private struct ProfileForm: View {
     let subject: String
     @EnvironmentObject private var auth: AuthManager
     @State private var gender = ""
-    @State private var occupation = ""
+    @State private var occupation: MemberOccupation?
+    @State private var savedDraft = MemberProfileDraft()
+    @State private var clearLegacyOccupation = false
     @State private var birthday: String?
     @State private var dayCandidate = Date.now
     @State private var choosingDate = false
@@ -103,8 +105,24 @@ private struct ProfileForm: View {
                         .font(SMKFont.caption(13)).foregroundStyle(SMKColor.coral).frame(minHeight: 44)
                 }
                 Divider()
-                Text("職業").font(SMKFont.heading(16))
-                TextField("自行填寫，或留空", text: $occupation).textFieldStyle(.roundedBorder)
+                Picker(selection: $occupation) {
+                    Text("不填").tag(nil as MemberOccupation?)
+                    ForEach(MemberOccupation.allCases) { choice in
+                        Text(choice.title).tag(Optional(choice))
+                    }
+                } label: {
+                    Text("職業").font(SMKFont.heading(16))
+                }
+                .pickerStyle(.menu)
+                .tint(SMKColor.coral)
+                .frame(minHeight: 44)
+                .onChange(of: occupation) { _, _ in clearLegacyOccupation = false }
+                if savedDraft.occupationNeedsReview && occupation == nil {
+                    Text(clearLegacyOccupation ? "儲存後會清除舊職業。" : "這支手機有舊格式的職業。你可以改選新項目，或保留原值。")
+                        .font(SMKFont.caption(13)).foregroundStyle(SMKColor.inkMuted)
+                    Button(clearLegacyOccupation ? "保留舊職業" : "清除舊職業") { clearLegacyOccupation.toggle() }
+                        .font(SMKFont.caption(13)).foregroundStyle(SMKColor.coral).frame(minHeight: 44)
+                }
             }
             .padding(16).hardCard().disabled(!loaded)
             if let status { Text(status).font(SMKFont.caption(13)).foregroundStyle(error ? SMKColor.coral : SMKColor.inkMuted) }
@@ -121,7 +139,8 @@ private struct ProfileForm: View {
         guard isCurrentGoogleAccount else { return }
         do {
             let draft = try MemberProfileDraftStore.load(subject: subject)
-            gender = draft.gender ?? ""; birthday = draft.birthDate; occupation = draft.occupation ?? ""
+            savedDraft = draft; clearLegacyOccupation = false
+            gender = draft.gender ?? ""; birthday = draft.birthDate; occupation = draft.occupationChoice
             error = false; status = nil; loaded = true
         } catch {
             error = true; status = "讀取本機草稿失敗，請重新開啟此頁。"
@@ -133,11 +152,13 @@ private struct ProfileForm: View {
         error = true
         do {
             let draft = try MemberProfileDraft.normalized(gender: gender, birthDate: birthday, occupation: occupation)
+                .preservingLocalOccupation(from: savedDraft, clearLegacy: clearLegacyOccupation)
             try MemberProfileDraftStore.save(draft, subject: subject)
+            savedDraft = draft; clearLegacyOccupation = false
             error = false
             status = draft == MemberProfileDraft() ? "本機草稿已清空。" : "已儲存在手機，沒有上傳。"
         } catch MemberProfileDraft.Validation.gender { status = "性別最多 32 字，請用單行文字。" }
-        catch MemberProfileDraft.Validation.occupation { status = "職業最多 64 字，請用單行文字。" }
+        catch MemberProfileDraft.Validation.occupation { status = "請從清單選擇職業，或選「不填」。" }
         catch MemberProfileDraft.Validation.birthDate { status = "請確認生日有效且不是未來日期。" }
         catch { status = "沒有存成功，請再試一次。" }
     }
