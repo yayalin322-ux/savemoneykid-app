@@ -7,6 +7,7 @@ import GoogleSignIn
 struct SaveMoneyKidApp: App {
     @AppStorage("smk.legalAccepted") private var legalAccepted = false
     @AppStorage("smk.onboardingDone") private var onboardingDone = false
+    @AppStorage(AppearanceMode.storageKey) private var appearanceRaw = AppearanceMode.system.rawValue
     @StateObject private var store = LocalStore()
     @StateObject private var catalog = CatalogStore()
     @StateObject private var priceAlerts = PriceAlertStore.shared
@@ -18,6 +19,14 @@ struct SaveMoneyKidApp: App {
     @AppStorage("smk.dropNotifAsked") private var dropNotifAsked = false
     @AppStorage("smk.tourDone") private var tourDone = false
     @AppStorage("smk.loginGateDone") private var loginGateDone = false
+
+    private var preferredScheme: ColorScheme? {
+        switch AppearanceMode.resolve(appearanceRaw) {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -60,6 +69,7 @@ struct SaveMoneyKidApp: App {
                     }
                 }
             }
+            .preferredColorScheme(preferredScheme)
             .environmentObject(router)
             .environmentObject(store)
             .environmentObject(catalog)

@@ -5,6 +5,7 @@ import AuthenticationServices
 struct SettingsView: View {
     @Binding var prefs: UserPreferences
     @AppStorage("smk.onboardingDone") private var onboardingDone = true
+    @AppStorage(AppearanceMode.storageKey) private var appearanceRaw = AppearanceMode.system.rawValue
     @EnvironmentObject private var auth: AuthManager
 
     var body: some View {
@@ -118,7 +119,30 @@ struct SettingsView: View {
 
     // MARK: 外觀與動畫
     private var appearanceCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let selected = AppearanceMode.resolve(appearanceRaw)
+        return VStack(alignment: .leading, spacing: 10) {
+            Label("App 外觀", systemImage: "paintbrush").font(SMKFont.heading(16))
+            ForEach(AppearanceMode.allCases) { mode in
+                Button {
+                    appearanceRaw = mode.rawValue
+                } label: {
+                    HStack {
+                        Label(mode.title, systemImage: mode.icon)
+                        Spacer()
+                        if selected == mode { Image(systemName: "checkmark").accessibilityHidden(true) }
+                    }
+                    .font(SMKFont.body(15, weight: .semibold))
+                    .foregroundStyle(SMKColor.ink)
+                    .padding(.horizontal, 12).frame(minHeight: 44)
+                    .background(selected == mode ? SMKColor.yellow : SMKColor.muted, in: Capsule())
+                    .overlay(Capsule().strokeBorder(SMKColor.ink, lineWidth: 1.5))
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected == mode ? .isSelected : [])
+            }
+            Text("只改這支手機上的 App；主畫面小工具仍跟隨系統。")
+                .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
+            Divider()
             Toggle("減少動畫效果", isOn: Binding(
                 get: { prefs.reduceAnimations == true },
                 set: { prefs.reduceAnimations = $0; prefs.save() }
