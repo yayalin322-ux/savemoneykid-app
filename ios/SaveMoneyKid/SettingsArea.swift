@@ -21,7 +21,7 @@ enum SettingsArea: String, CaseIterable, Identifiable {
 
     var detail: String {
         switch self {
-        case .account: return "登入與登出"
+        case .account: return "登入、基本資料、刪除帳號"
         case .appearance: return "深色、淺色、隨系統"
         case .privacy: return "Face ID、App 密碼"
         case .ledger: return "常用分類與每月預算"
