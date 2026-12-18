@@ -857,10 +857,20 @@ public class MainActivity extends AppCompatActivity {
         addWithMargin(col,setup,0,14);
 
         LinearLayout about=hard(CARD,16);
-        about.addView(label("條款與隱私",17,INK,Typeface.BOLD));
+        LinearLayout aboutHeader=row();
+        aboutHeader.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView piggy=new ImageView(this);
+        piggy.setImageResource(R.drawable.smk_piggy_badge);
+        piggy.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        piggy.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams piggyLayout=new LinearLayout.LayoutParams(dp(40),dp(40));
+        piggyLayout.rightMargin=dp(10);
+        aboutHeader.addView(piggy,piggyLayout);
+        weight(aboutHeader,label("條款與隱私",17,INK,Typeface.BOLD));
+        about.addView(aboutHeader);
         addWithMargin(about,legalEntry("隱私權政策","資料怎麼存、會不會上傳",R.drawable.smk_guide,"privacy"),6,6);
         addWithMargin(about,legalEntry("服務條款","使用範圍、範例資料與責任說明",R.drawable.smk_book,"terms"),0,6);
-        addWithMargin(about,caption("目前為範本文件，內容確認後會更新。版本 0.3.4 試新版。"),2,0);
+        addWithMargin(about,caption("目前為範本文件，內容確認後會更新。版本 " + BuildConfig.VERSION_NAME + "。"),2,0);
         addWithMargin(col,about,0,14);
 
         LinearLayout data=hard(CARD,16);

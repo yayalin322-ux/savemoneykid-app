@@ -78,6 +78,8 @@ public class PreviewTest {
         MainActivity b=Robolectric.buildActivity(MainActivity.class).setup().get();
         assertNull(text(b,"我已了解"));assertNotNull(text(b,"省錢屁孩日記"));
         b.showTab(3);assertNotNull(text(b,"條款與隱私"));assertNotNull(text(b,"設定"));
+        assertNotNull(containsText(b,"版本 " + BuildConfig.VERSION_NAME));
+        assertNull(containsText(b,"版本 0.3.4"));
         VisualRenderTest.render(root(b),780,1680).recycle();
         View about=text(b,"條款與隱私");View sp=about;while(!(sp instanceof ScrollView)&&sp.getParent() instanceof View)sp=(View)sp.getParent();
         ScrollView sheet=(ScrollView)sp;android.graphics.Rect area=new android.graphics.Rect(0,0,about.getWidth(),about.getHeight());
