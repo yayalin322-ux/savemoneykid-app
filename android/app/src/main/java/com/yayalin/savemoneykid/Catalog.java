@@ -103,10 +103,12 @@ final class Catalog {
             org.json.JSONArray arr=new org.json.JSONObject(json).getJSONArray("products");
             ArrayList<Product> out=new ArrayList<>();ArrayList<String> cats=new ArrayList<>();cats.add("全部分類");
             java.time.Instant now=java.time.Instant.now();
+            java.util.HashSet<Long> ids=new java.util.HashSet<>();
             for(int i=0;i<arr.length();i++){
                 org.json.JSONObject o=arr.optJSONObject(i);if(o==null)continue;
                 String name=o.optString("displayName","").trim();int price=o.optInt("currentPrice",-1);
-                if(name.isEmpty()||price<0)continue;
+                long id=o.optLong("id",-1);
+                if(name.isEmpty()||price<0||id<=0||!ids.add(id))continue;
                 String cat=o.optString("category","酷澎商品").trim();if(cat.isEmpty())cat="酷澎商品";if(!cats.contains(cat))cats.add(cat);
                 ArrayList<Integer> hist=new ArrayList<>();org.json.JSONArray sp=o.optJSONArray("sparkline30d");
                 if(sp!=null)for(int j=0;j<sp.length();j++){org.json.JSONObject pt=sp.optJSONObject(j);if(pt==null)continue;int v=pt.optInt("price",-1);if(v>0)hist.add(v);}
@@ -114,7 +116,7 @@ final class Catalog {
                 int[] h=new int[hist.size()];for(int j=0;j<h.length;j++)h[j]=hist.get(j);
                 boolean fresh=false;String created=o.optString("createdAt","");
                 try{fresh=!created.isEmpty()&&java.time.Duration.between(java.time.Instant.parse(created),now).toDays()<8;}catch(Exception ignored){}
-                Product product = new Product("cp"+o.optInt("id",i),name,cat,"",iconFor(name),price,o.optInt("recentHighPrice",price),fresh,
+                Product product = new Product("cp"+id,name,cat,"",iconFor(name),price,o.optInt("recentHighPrice",price),fresh,
                         o.optBoolean("isAtRecordedLow",false),o.optInt("lowestRecordedPrice",price),o.optString("imageUrl",""),
                         o.optString("affiliateUrl",o.optString("coupangUrl","")),o.optString("lastPriceCheckedAt",""),h);
                 product.pageSlug = o.isNull("slug") ? null : o.optString("slug").trim();

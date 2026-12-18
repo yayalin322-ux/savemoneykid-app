@@ -49,6 +49,11 @@ public class PreviewTest {
         a.showTab(1);assertNotNull(text(a,"商品與價格來自酷澎，每小時同步；點進商品可用分潤連結購買。"));
         click(a,"測試綠茶");
         assertNotNull(text(a,"酷澎目前價格"));assertNotNull(containsText(a,"近 30 天最低"));assertNotNull(containsText(a,"上次查價：12/15"));
+        assertNotNull(text(a,"價格變動提醒"));
+        click(a,"價格變動提醒");assertNotNull(text(a,"價格變動會通知你"));
+        assertTrue(new PriceWatches(a).watching("cp1"));
+        snap(a,"parity-price-watch");
+        click(a,"價格變動會通知你");assertFalse(new PriceWatches(a).watching("cp1"));
         snap(a,"live-detail");
         click(a,"前往購買");
         android.content.Intent started=shadowOf(a).getNextStartedActivity();
@@ -62,7 +67,7 @@ public class PreviewTest {
         assertTrue(notes.get(0).extras.getCharSequence(android.app.Notification.EXTRA_TEXT).toString().contains("測試綠茶"));
         MainActivity.checkTargetDrops(a);
         assertEquals(1,shadowOf(nm).getAllNotifications().size());
-        a.showTab(3);assertNotNull(text(a,"商品資料"));assertNotNull(containsText(a,"deals.yayalin.com"));
+        a.showTab(3);assertNotNull(text(a,"降價自動通知"));assertNotNull(text(a,"商品資料"));assertNotNull(containsText(a,"deals.yayalin.com"));
         click(a,"隱私權政策");assertNotNull(containsText(a,"deals.yayalin.com"));assertNotNull(containsText(a,"分潤"));
         }finally{Catalog.useDemo();}
     }

@@ -16,6 +16,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <receiver android:name=".PriceWatches$QuietReceiver" android:exported="false" />
         <receiver android:name=".CarrierWidget" android:exported="false" android:label="手機載具條碼">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

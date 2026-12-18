@@ -85,6 +85,7 @@ public class MainActivity extends AppCompatActivity {
     static final String[] CATS = {"餐飲", "飲料", "交通", "購物", "訂閱", "娛樂", "旅行", "其他"};
 
     private ExpenseStore store;
+    private PriceWatches priceWatches;
     private FrameLayout content;
     private LinearLayout toolbar;
     private TextView barTitle;
@@ -159,8 +160,9 @@ public class MainActivity extends AppCompatActivity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         store = new ExpenseStore(getFilesDir());
-        restoreLocal();
+        priceWatches=new PriceWatches(this);
         Sync.loadCache(this);
+        restoreLocal();
         Window w = getWindow();
         w.setStatusBarColor(BG);
         w.setNavigationBarColor(CARD);
@@ -195,6 +197,10 @@ public class MainActivity extends AppCompatActivity {
         else if (CarrierWidget.LEGACY_OPEN.equals(getIntent().getAction())) openCarrier();
         else if (!appPrefs().getBoolean("onboarded", false)) {screen=new Screen(INTRO); render();}
         else showTab(0);
+    }
+    @Override protected void onStart(){
+        super.onStart();
+        if(appPrefs().getInt("legal_version",0)>=LEGAL_VERSION){priceWatches.recordOpen();maybeAskForPriceNotifications();}
         kickSync();
     }
     @Override protected void onNewIntent(Intent i) {
@@ -758,6 +764,7 @@ public class MainActivity extends AppCompatActivity {
     }
     private void acceptLegal(){
         appPrefs().edit().putInt("legal_version",LEGAL_VERSION).apply();
+        priceWatches.recordOpen();
         kickSync();
         if(CarrierWidget.LEGACY_OPEN.equals(getIntent().getAction()))openCarrier();
         else if(!appPrefs().getBoolean("onboarded",false)){screen=new Screen(INTRO);render();}
@@ -767,11 +774,11 @@ public class MainActivity extends AppCompatActivity {
     private String priceWord(){return live()?"酷澎價":"範例價";}
     private void kickSync(){
         if(appPrefs().getInt("legal_version",0)<LEGAL_VERSION)return;
-        if(Catalog.usingRemote())checkTargetDrops(this);
+        if(Catalog.usingRemote())priceWatches.evaluate(Catalog.ALL,cart.keySet());
         Sync.maybe(this,ok->{if(ok)onRemoteUpdated();});
     }
     private void onRemoteUpdated(){
-        checkTargetDrops(this);
+        priceWatches.evaluate(Catalog.ALL,cart.keySet());
         if(HOME.equals(screen.kind)||DEALS.equals(screen.kind))renderHere();
     }
     private void openLink(Catalog.Product p){
@@ -864,7 +871,14 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout setup = hard(CARD,16);
         setup.addView(label("偏好與主畫面小工具",17,INK,Typeface.BOLD));
         addWithMargin(setup, action("調整首頁偏好", CREAM, () -> open(newPreferences())),8,6);
-        addWithMargin(setup, action("到價提醒 · 本機試設", CREAM, () -> open(new Screen(ALERTS))),0,6);
+        androidx.appcompat.widget.SwitchCompat watch=new androidx.appcompat.widget.SwitchCompat(this);
+        watch.setText("降價自動通知");watch.setTextColor(INK);watch.setMinHeight(dp(48));watch.setChecked(priceWatches.enabled());
+        watch.setOnCheckedChangeListener((v,on)->{priceWatches.setEnabled(on);if(on)askPriceNotificationPermission();});
+        addWithMargin(setup,watch,0,6);
+        if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
+            addWithMargin(setup,action("允許價格通知",CARD,this::askPriceNotificationPermission),0,6);
+        addWithMargin(setup,caption("購物車和看過的商品降價時提醒；在商品頁開啟關注則漲跌都提醒。只在 App 同步價格時檢查；凌晨同步的提醒會延後。"),0,6);
+        if(Sync.isTest())addWithMargin(setup, action("到價提醒 · 本機試設", CREAM, () -> open(new Screen(ALERTS))),0,6);
         addWithMargin(setup, caption("長按 Android 主畫面空白處，從「小工具」加入「手機載具條碼」。存好載具並開啟下方設定，桌面會直接顯示條碼。不會上傳，但能看到你桌面的人也能看到條碼。"),4,8);
         androidx.appcompat.widget.SwitchCompat show=new androidx.appcompat.widget.SwitchCompat(this);
         show.setText("在主畫面顯示條碼");show.setTextColor(INK);show.setMinHeight(dp(50));
@@ -901,7 +915,7 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout data=hard(CARD,16);
         data.addView(label("商品資料",17,INK,Typeface.BOLD));
         addWithMargin(data,caption(syncStatus()),4,6);
-        addWithMargin(data,action("立即同步價格",CREAM,()->{toast("同步中，完成會告訴你");Sync.now(this,ok->{toast(ok?"已更新商品與價格":"這次同步沒有成功，稍後再試");if(ok){checkTargetDrops(this);renderHere();}});}),0,0);
+        addWithMargin(data,action("立即同步價格",CREAM,()->{toast("同步中，完成會告訴你");Sync.now(this,ok->{toast(ok?"已更新商品與價格":"這次同步沒有成功，稍後再試");if(ok){priceWatches.evaluate(Catalog.ALL,cart.keySet());renderHere();}});}),0,0);
         addWithMargin(col,data,0,14);
 
         // 消費明細匯入（未來功能）
@@ -1432,12 +1446,12 @@ public class MainActivity extends AppCompatActivity {
     private String goal(){return appPrefs().getString("goal","");}
     private void restoreLocal(){
         try { JSONObject o=new JSONObject(appPrefs().getString("cart","{}"));
-            java.util.Iterator<String> keys=o.keys();while(keys.hasNext()){String k=keys.next();int n=o.optInt(k);if(n>0&&n<=99&&Catalog.byId(k)!=null)cart.put(k,n);}
+            java.util.Iterator<String> keys=o.keys();while(keys.hasNext()){String k=keys.next();int n=o.optInt(k);if(n>0&&n<=99&&(k.matches("cp[0-9]+")||Sync.isTest()&&Catalog.byId(k)!=null))cart.put(k,n);}
         }catch(Exception ignored){}
         try{JSONArray arr=new JSONArray(appPrefs().getString("recent","[]"));for(int i=0;i<Math.min(arr.length(),8);i++)recentSearch.add(arr.getString(i));}catch(Exception ignored){}
     }
     private void setCart(Catalog.Product p,int count){
-        if(count<=0)cart.remove(p.id);else cart.put(p.id,Math.min(99,count));
+        if(count<=0)cart.remove(p.id);else {cart.put(p.id,Math.min(99,count));priceWatches.rememberPrice(p);}
         appPrefs().edit().putString("cart",new JSONObject(cart).toString()).apply();refreshCartBadge();
     }
     private void remember(String term){
@@ -1661,7 +1675,7 @@ public class MainActivity extends AppCompatActivity {
         }
         boolean isIntro=INTRO.equals(screen.kind);appPrefs().edit().putBoolean("onboarded",true).putString("goal",screen.prefGoal)
                 .putInt("prefer_cats",screen.prefCats).putInt("shopping_budget",month).apply();widgetDeferredOnboarding=false;
-        if(isIntro)showTab(0);else{screen.prefStep=0;goBack();}
+        if(isIntro){showTab(0);maybeAskForPriceNotifications();}else{screen.prefStep=0;goBack();}
     }
     private View buildDeals(){
         ScrollView s=page();LinearLayout p=column(s);
@@ -1698,6 +1712,7 @@ public class MainActivity extends AppCompatActivity {
     private Spinner spinner(String[] values,int selected){Spinner s=new Spinner(this);ArrayAdapter<String> ad=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,values);ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);s.setAdapter(ad);s.setSelection(selected);s.setMinimumHeight(dp(48));return s;}
     private void openProduct(Catalog.Product p){
         if(SEARCH.equals(screen.kind)&&!Catalog.select(screen.query,screen.cat,screen.sort,screen.lowOnly).isEmpty())remember(screen.query);
+        priceWatches.seen(p);
         Screen next=new Screen(DETAIL);next.id=p.id;open(next);
     }
     private LinearLayout illustration(Catalog.Product p,int iconSize){
@@ -1790,9 +1805,17 @@ public class MainActivity extends AppCompatActivity {
         weight(checkout,purchase);
         if(product.shareUrl()!=null){hspace(checkout,6);weight(checkout,action("分享好康",CARD,()->shareProductLink(product)));}
         addWithMargin(p,checkout,0,4);addWithMargin(p,caption(product.link!=null?"實際價格與庫存以酷澎結帳頁為準。":"尚無實際購買連結，購買按鈕暫不開放。"),0,11);
+        if(live()){
+            boolean watching=priceWatches.watching(product.id);
+            TextView watch=action(watching?"價格變動會通知你":"價格變動提醒",watching?YELLOW:CARD,()->{
+                priceWatches.toggle(product);if(priceWatches.watching(product.id))askPriceNotificationPermission();renderHere();
+            });
+            watch.setSelected(watching);
+            addWithMargin(p,watch,0,7);
+            addWithMargin(p,caption("開啟後，這個商品變動就發本機通知，不用設定目標價。"),0,11);
+        }else if(Sync.isTest())addWithMargin(p,targetCard(product),0,11);
         LinearLayout graph=hard(CARD,14);graph.addView(heading(live()?"價格走勢 · 近 30 天":"價格走勢 · 範例",17));TextView order=caption("從舊到新");order.setGravity(Gravity.END);graph.addView(order);
         View plot=new PriceChart(product);graph.addView(plot,new LinearLayout.LayoutParams(-1,dp(105)));graph.addView(caption(live()?"酷澎每小時紀錄的實際價格；資料時間較短時點會比較少。":"這些是範例數字，不代表近 30 天實價或特價。"));addWithMargin(p,graph,0,11);
-        addWithMargin(p,targetCard(product),0,11);
         section(p,live()?"你可能也會喜歡":"你可能也會喜歡 · 範例",null,CARD,null);pageGrid(p,s,Catalog.recommendations(product,goal()),live()?"推薦已看完，沒有重複商品。":"範例推薦已看完，沒有重複商品。");return s;
     }
     private final class PriceChart extends View {
@@ -1823,7 +1846,7 @@ public class MainActivity extends AppCompatActivity {
             TextView number=heading(Integer.toString(qty),16);number.setGravity(Gravity.CENTER);number.setContentDescription("數量 "+qty);ctr.addView(number,new LinearLayout.LayoutParams(dp(46),-2));
             TextView plus=action("＋",CARD,()->{setCart(pr,qty+1);renderHere();});plus.setEnabled(qty<99);plus.setAlpha(qty<99?1f:.45f);plus.setContentDescription("增加 "+pr.name+" 數量");ctr.addView(plus,new LinearLayout.LayoutParams(dp(48),-2));
             weight(ctr,new View(this));TextView remove=action("移除",CREAM,()->{setCart(pr,0);renderHere();});remove.setContentDescription("移除 "+pr.name);ctr.addView(remove);addWithMargin(line,ctr,8,0);
-            int cash=target(pr);addWithMargin(line,action(cash>0?"目標價 "+money(cash)+" · 試設":"設定目標價 · 試設",CARD,()->editTarget(pr)),6,0);
+            if(Sync.isTest()&&!live()){int cash=target(pr);addWithMargin(line,action(cash>0?"目標價 "+money(cash)+" · 試設":"設定目標價 · 試設",CARD,()->editTarget(pr)),6,0);}
             addWithMargin(p,line,0,9);
         }
         LinearLayout t=hard(PEACH,14);t.addView(heading(live()?"小計":"範例小計",17));t.addView(label(money(subtotal),29,ACCENT,Typeface.BOLD));addWithMargin(p,t,2,10);
@@ -2062,6 +2085,16 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout test=hard(CREAM,14);test.addView(heading("本機通知測試",16));addWithMargin(test,caption("只有按下測試才會發送，不需要網路。手機若詢問通知權限，允許後才看得到。"),4,8);
         test.addView(action("發送一則測試通知",CARD,this::tryLocalNotification));addWithMargin(p,test,0,7);return s;
     }
+    private void maybeAskForPriceNotifications(){
+        if(Sync.isTest()||Build.VERSION.SDK_INT<33||!priceWatches.enabled()||!appPrefs().getBoolean("onboarded",false)
+            ||appPrefs().getBoolean("price_notification_asked",false))return;
+        appPrefs().edit().putBoolean("price_notification_asked",true).apply();
+        askPriceNotificationPermission();
+    }
+    private void askPriceNotificationPermission(){
+        if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},3011);
+    }
     private void tryLocalNotification(){
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
             requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},NOTICE_PERMISSION);return;
@@ -2083,6 +2116,7 @@ public class MainActivity extends AppCompatActivity {
     }
     @Override public void onRequestPermissionsResult(int code,String[] perms,int[] result){
         super.onRequestPermissionsResult(code,perms,result);
+        if(code==3011){if(screen!=null)renderHere();return;}
         if(code==NOTICE_PERMISSION){if(result.length>0&&result[0]==PackageManager.PERMISSION_GRANTED)postLocalTestNotice();else toast("未允許通知，目標價設定仍保留");}
     }
 }
