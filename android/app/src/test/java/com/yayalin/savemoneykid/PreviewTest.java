@@ -81,10 +81,10 @@ public class PreviewTest {
         MainActivity a=Robolectric.buildActivity(MainActivity.class).setup().get();
         assertNotNull(text(a,"我已了解"));assertNotNull(text(a,"隱私權政策"));assertNotNull(text(a,"服務條款"));
         snap(a,"consent");
-        click(a,"服務條款");assertNotNull(text(a,"這是範本文件，內容待確認；確認後會更新。"));assertNotNull(text(a,"價格資料"));
+        click(a,"服務條款");assertNotNull(text(a,"這是測試版文件，正式發布前會確認。"));assertNotNull(text(a,"價格資料"));
         snap(a,"legal-terms");
         clickUp(exactDesc(a,"返回"));assertNotNull(text(a,"我已了解"));
-        click(a,"隱私權政策");assertNotNull(text(a,"資料存哪裡"));snap(a,"legal-privacy");
+        click(a,"隱私權政策");assertNotNull(text(a,"只存在手機的資料"));assertNotNull(text(a,"選擇用 Google 登入"));assertNotNull(text(a,"你主動送出的問題回報"));assertNotNull(text(a,"刪除會員帳號"));snap(a,"legal-privacy");
         clickUp(exactDesc(a,"返回"));
         click(a,"我已了解");assertNotNull(text(a,"略過剩餘題目"));skip(a);
         MainActivity b=Robolectric.buildActivity(MainActivity.class).setup().get();
@@ -94,7 +94,7 @@ public class PreviewTest {
         click(b,"幫助與關於");assertNotNull(containsText(b,"版本 " + BuildConfig.VERSION_NAME));
         assertNull(containsText(b,"版本 0.3.4"));clickUp(exactDesc(b,"返回"));
         click(b,"資料");snap(b,"settings-legal");
-        click(b,"隱私權政策");assertNotNull(text(b,"會不會上傳"));
+        click(b,"隱私權政策");assertNotNull(text(b,"選填會員基本資料"));
     }
     @Test public void darkAppearanceAndMotionSettingAreLocalAppPreferences()throws Exception {
         android.app.Application application=org.robolectric.RuntimeEnvironment.getApplication();

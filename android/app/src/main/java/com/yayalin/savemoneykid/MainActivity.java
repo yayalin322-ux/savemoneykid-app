@@ -855,8 +855,8 @@ public class MainActivity extends AppCompatActivity {
     private View buildConsent(){
         ScrollView s=page();LinearLayout p=column(s);
         addWithMargin(p,heading("開始之前",26),0,6);
-        addWithMargin(p,caption("使用前先花一分鐘了解「隱私權政策」和「服務條款」。重點：這個 App 會連網下載酷澎商品與價格（每小時同步）；記帳、照片和條碼只存在這支手機，不會上傳。"),0,12);
-        addWithMargin(p,banner("以下文件是範本，內容確認後會再更新。"),0,12);
+        addWithMargin(p,caption("記帳、發票、照片和載具存在這支手機。不登入也能使用。若你選擇登入、儲存會員資料或送出回報，App 才會傳送該功能所需資料。"),0,12);
+        addWithMargin(p,banner("以下為測試版文件，正式發布前會確認。"),0,12);
         addWithMargin(p,legalEntry("隱私權政策","資料怎麼存、會不會上傳",R.drawable.smk_guide,"privacy"),0,8);
         addWithMargin(p,legalEntry("服務條款","使用範圍、範例資料與責任說明",R.drawable.smk_book,"terms"),0,16);
         addWithMargin(p,action("我已了解",palette.yellow,this::acceptLegal),0,8);
@@ -929,7 +929,7 @@ public class MainActivity extends AppCompatActivity {
         ScrollView s=page();LinearLayout p=column(s);
         boolean terms="terms".equals(screen.legal);
         addWithMargin(p,heading(terms?"服務條款":"隱私權政策",24),0,6);
-        addWithMargin(p,banner("這是範本文件，內容待確認；確認後會更新。"),0,12);
+        addWithMargin(p,banner("這是測試版文件，正式發布前會確認。"),0,12);
         for(String[] sec:(terms?Legal.TERMS:Legal.PRIVACY)){
             addWithMargin(p,heading(sec[0],16),0,4);
             addWithMargin(p,label(sec[1],13,palette.muted,Typeface.NORMAL),0,12);
