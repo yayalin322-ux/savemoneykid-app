@@ -8,6 +8,8 @@ public class Expense {
     public String cat;       // 分類（見 MainActivity.CATS）
     public String note;      // 備註，可空字串
     String localReceiptId; // optional; never part of a share or at-rest cloud payload
+    String subcategory;    // optional; older Android entries are unchanged
+    long spentAt;          // selected local date and time; zero means date-only legacy or receipt
     public long createdAt;   // 建立時間戳
 
     public Expense(long id, String date, double amount, String cat, String note, long createdAt) {
@@ -27,6 +29,8 @@ public class Expense {
         o.put("cat", cat);
         o.put("note", note);
         o.put("createdAt", createdAt);
+        if(subcategory!=null)o.put("subcategory",subcategory);
+        if(spentAt>0)o.put("spentAt",spentAt);
         if(localReceiptId!=null)o.put("localReceiptId",localReceiptId);
         return o;
     }
@@ -39,6 +43,8 @@ public class Expense {
                 o.optString("cat"),
                 o.optString("note"),
                 o.optLong("createdAt"));
+        expense.subcategory=o.optString("subcategory",null);
+        expense.spentAt=o.optLong("spentAt",0);
         expense.localReceiptId=o.optString("localReceiptId",null);
         return expense;
     }

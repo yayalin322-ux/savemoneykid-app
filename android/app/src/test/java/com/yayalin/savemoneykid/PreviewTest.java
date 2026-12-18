@@ -111,14 +111,31 @@ public class PreviewTest {
         for(String topic:Catalog.TOPICS){click(a,topic);assertNotNull(text(a,topic.equals("好康日曆")?"點一個日期看當天的優惠。":"尚未取得網站商品資料。"));a.getOnBackPressedDispatcher().onBackPressed();}
     }
     @Test public void recordCopyAndMonthAreLocal(){
-        MainActivity a=app();skip(a);click(a,"＋ 記一筆");setAmount(a,"0");click(a,"餐飲");click(a,"儲存這一筆");assertNotNull(text(a,"儲存這一筆"));
-        setAmount(a,"75");click(a,"儲存這一筆");assertNotNull(text(a,"NT$75"));click(a,"餐飲 NT$75");
+        MainActivity a=app();skip(a);click(a,"＋ 記一筆");setAmount(a,"0");click(a,"午餐");click(a,"儲存這一筆");assertNotNull(text(a,"儲存這一筆"));
+        setAmount(a,"75");click(a,"儲存這一筆");assertNotNull(text(a,"NT$75"));click(a,"午餐 NT$75");
         assertNotNull(text(a,"75"));setAmount(a,"60");click(a,"飲料");click(a,"儲存這一筆");assertNotNull(text(a,"NT$135"));click(a,"看月總覽");
-        assertNotNull(text(a,"NT$135"));assertNotNull(text(a,"飲料"));assertNotNull(text(a,"餐飲"));
+        assertNotNull(text(a,"NT$135"));assertNotNull(text(a,"飲料"));assertNotNull(text(a,"午餐"));
         List<Expense> records=new ExpenseStore(a.getFilesDir()).all();assertEquals(2,records.size());assertEquals(135,ExpenseStore.total(records),0);
     }
+    @Test public void currentLedgerFormSavesDetailAndTime()throws Exception {
+        MainActivity a=app();skip(a);click(a,"＋ 記一筆");setAmount(a,"90");click(a,"午餐");
+        assertNotNull(text(a,"早餐"));assertNotNull(text(a,"投資"));
+        click(a,"細分類（選填）");
+        android.app.AlertDialog dialog=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+        android.widget.ListView choices=dialog.getListView();
+        assertEquals("便當",choices.getAdapter().getItem(1).toString());
+        assertTrue(choices.performItemClick(choices.getAdapter().getView(1,null,choices),1,choices.getAdapter().getItemId(1)));
+        assertNotNull(text(a,"細分類：便當"));
+        View when=find(root(a),v->v.getContentDescription()!=null&&v.getContentDescription().toString().startsWith("支出時間 "));
+        assertNotNull(when);assertTrue(((TextView)when).getText().toString().matches("[0-9]{2}:[0-9]{2}"));
+        snap(a,"parity-ledger-current-entry");
+        click(a,"儲存這一筆");
+        Expense e=new ExpenseStore(a.getFilesDir()).all().get(0);
+        assertEquals("午餐",e.cat);assertEquals("便當",e.subcategory);assertTrue(e.spentAt>0);
+        assertEquals(e.date,java.time.Instant.ofEpochMilli(e.spentAt).atZone(SiteEvents.TAIPEI).toLocalDate().toString());
+    }
     @Test public void currentLedgerRendersWeekMonthYearWithAccessibleChart()throws Exception {
-        MainActivity a=app();skip(a);click(a,"＋ 記一筆");setAmount(a,"125");click(a,"餐飲");click(a,"儲存這一筆");
+        MainActivity a=app();skip(a);click(a,"＋ 記一筆");setAmount(a,"125");click(a,"午餐");click(a,"儲存這一筆");
         click(a,"看月總覽");assertNotNull(text(a,"每日支出"));
         click(a,"年");assertNotNull(text(a,"每月支出"));
         assertNotNull(find(root(a),v->v.getContentDescription()!=null&&v.getContentDescription().toString().startsWith("支出長條圖，")));

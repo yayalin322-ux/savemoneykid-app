@@ -42,7 +42,8 @@ public class SmokeTest {
         ExpenseStore s = new ExpenseStore(dir);
         assertTrue(s.all().isEmpty());
         s.add(new Expense(1L, "2026-12-15", 120.0, "餐飲", "午餐", 1000L));
-        s.add(new Expense(2L, "2026-12-14", 65.0, "飲料", "", 999L));
+        Expense precise=new Expense(2L,"2026-12-14",65.0,"飲料","",999L);
+        precise.subcategory="咖啡";precise.spentAt=java.time.Instant.parse("2026-12-14T01:35:00Z").toEpochMilli();s.add(precise);
         s.add(new Expense(3L, "2026-11-30", 300.0, "交通", "高鐵", 998L));
 
         // 重新載入同一個目錄，模擬 App 重開
@@ -53,6 +54,8 @@ public class SmokeTest {
         assertEquals(185.0, ExpenseStore.total(dec), 0.001);
         // 日期新的在前
         assertEquals("2026-12-15", dec.get(0).date);
+        assertEquals("餐飲",dec.get(0).cat);assertEquals(0L,dec.get(0).spentAt);assertNull(dec.get(0).subcategory);
+        assertEquals("咖啡",dec.get(1).subcategory);assertEquals(precise.spentAt,dec.get(1).spentAt);
 
         s2.remove(1L);
         ExpenseStore s3 = new ExpenseStore(dir);

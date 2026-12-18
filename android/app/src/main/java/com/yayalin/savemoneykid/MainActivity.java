@@ -82,7 +82,7 @@ public class MainActivity extends AppCompatActivity {
     static final int GREEN = 0xFF065F46;   // 省到 / 低價綠
     static final int CREAM = 0xFFF4EBDD;   // 淺米區塊
 
-    static final String[] CATS = {"餐飲", "飲料", "交通", "購物", "訂閱", "娛樂", "旅行", "其他"};
+    static final String[] CATS = ExpenseCategories.categories();
 
     private ExpenseStore store;
     private PriceWatches priceWatches;
@@ -109,14 +109,14 @@ public class MainActivity extends AppCompatActivity {
     private final LinkedHashMap<String,Integer> cart=new LinkedHashMap<>();
     private final ArrayList<String> recentSearch=new ArrayList<>();
     private static final class Screen {
-        String kind, id="", query="", draftAmount, draftNote, draftCategory, legal="privacy";
+        String kind, id="", query="", draftAmount, draftNote, draftCategory, draftSubcategory, legal="privacy";
         long draftDate;
         int prefStep, prefCats;
         String prefGoal="", prefBudget="";
         int cat, sort, scroll, shown, offerMonth, offerDay, statsOffset;
         LedgerStats.Period statsPeriod=LedgerStats.Period.MONTH;
         long expenseId;
-        boolean lowOnly, focus, receiptBusy, receiptByItems;
+        boolean lowOnly, focus, receiptBusy, receiptByItems, draftPreciseTime;
         ReceiptQr receipt;
         String receiptMessage;
         Screen(String kind){this.kind=kind;}
@@ -124,12 +124,13 @@ public class MainActivity extends AppCompatActivity {
     private int currentTab = 0;
 
     // 記帳表單狀態
-    private String selectedCat = null;
-    private final Calendar entryDate = Calendar.getInstance();
+    private String selectedCat = null, selectedSubcategory;
+    private boolean preciseEntryTime;
+    private final Calendar entryDate = Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Taipei"));
     private final List<TextView> chipViews = new ArrayList<>();
     private EditText amountInput;
     private EditText noteInput;
-    private TextView dateBtn;
+    private TextView dateBtn, timeBtn, subcategoryBtn;
 
 
     private static final int REQ_PICK_IMAGE = 1001;
@@ -386,11 +387,21 @@ public class MainActivity extends AppCompatActivity {
     // ---------- 記帳 ----------
 
     private View buildAdd() {
-        if(screen.expenseId>0)for(Expense e:store.all())if(e.id==screen.expenseId){editingDraft=e;break;}
-        selectedCat = editingDraft==null?null:editingDraft.cat;
-        entryDate.setTime(Calendar.getInstance().getTime());
+        if(screen.expenseId>0){
+            editingDraft=null;
+            for(Expense e:store.all())if(e.id==screen.expenseId){editingDraft=e;break;}
+        }
+        selectedCat=editingDraft==null?null:editingDraft.cat;
+        selectedSubcategory=editingDraft==null?null:editingDraft.subcategory;
+        preciseEntryTime=screen.expenseId==0;
+        entryDate.setTimeInMillis(System.currentTimeMillis());
+        entryDate.set(Calendar.SECOND,0);entryDate.set(Calendar.MILLISECOND,0);
         if(editingDraft!=null&&screen.expenseId>0){
-            try { entryDate.setTime(new SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(editingDraft.date)); } catch(Exception ignored) {}
+            if(editingDraft.spentAt>0){preciseEntryTime=true;entryDate.setTimeInMillis(editingDraft.spentAt);}
+            else try{
+                java.time.LocalDate day=java.time.LocalDate.parse(editingDraft.date);
+                entryDate.set(day.getYear(),day.getMonthValue()-1,day.getDayOfMonth());
+            }catch(java.time.DateTimeException ignored){}
         }
         chipViews.clear();
 
@@ -398,11 +409,10 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         int p = dp(20);
-        col.setPadding(p, dp(16), p, dp(24));
+        col.setPadding(p,dp(12),p,dp(24));
         sv.addView(col);
 
-        addWithMargin(col, label("記一筆支出", 24, INK, Typeface.BOLD), 0, 2);
-        addWithMargin(col, label("手動記帳 · 資料只存在這支手機", 13, MUTED, Typeface.NORMAL), 0, 14);
+        addWithMargin(col,label("手動記帳 · 資料只存在這支手機",13,MUTED,Typeface.NORMAL),0,12);
 
         LinearLayout form = card(16);
 
@@ -414,7 +424,7 @@ public class MainActivity extends AppCompatActivity {
         amountRow.addView(cur);
         amountInput = new EditText(this);
         amountInput.setInputType(InputType.TYPE_CLASS_NUMBER);
-        amountInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(8)});
+        amountInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(9)});
         if(editingDraft!=null) amountInput.setText(editingDraft.amount==(long)editingDraft.amount?Long.toString((long)editingDraft.amount):Double.toString(editingDraft.amount));
         amountInput.setTextSize(26);
         amountInput.setTextColor(INK);
@@ -428,22 +438,28 @@ public class MainActivity extends AppCompatActivity {
         form.addView(label("分類", 12, MUTED, Typeface.BOLD));
         LinearLayout chipsWrap = new LinearLayout(this);
         chipsWrap.setOrientation(LinearLayout.VERTICAL);
-        for (int r = 0; r < 2; r++) {
+        List<String> options=new ArrayList<>(java.util.Arrays.asList(CATS));
+        if(selectedCat!=null&&!options.contains(selectedCat))options.add(0,selectedCat);
+        for (int r = 0; r*4 < options.size(); r++) {
             LinearLayout rowC = new LinearLayout(this);
             rowC.setOrientation(LinearLayout.HORIZONTAL);
             for (int i = 0; i < 4; i++) {
-                final String cat = CATS[r * 4 + i];
+                if(r*4+i>=options.size()){rowC.addView(new View(this),new LinearLayout.LayoutParams(0,1,1f));continue;}
+                final String cat = options.get(r * 4 + i);
                 TextView chip = new TextView(this);
                 chip.setText(cat);
                 chip.setTextSize(13);
                 chip.setGravity(Gravity.CENTER);
-                chip.setPadding(0, dp(9), 0, dp(9));
+                chip.setPadding(0, dp(5), 0, dp(5));
+                chip.setMinHeight(dp(44));
                 styleChip(chip, cat.equals(selectedCat));
                 chip.setTag(cat);
                 chip.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
+                        if(!cat.equals(selectedCat))selectedSubcategory=null;
                         selectedCat = cat;
+                        updateSubcategory();
                         for (TextView cv : chipViews) styleChip(cv, cat.equals(cv.getTag()));
                     }
                 });
@@ -456,29 +472,31 @@ public class MainActivity extends AppCompatActivity {
         }
         addWithMargin(form, chipsWrap, 4, 10);
 
-        form.addView(label("日期", 12, MUTED, Typeface.BOLD));
-        dateBtn = new TextView(this);
-        dateBtn.setTextSize(15);
-        dateBtn.setTextColor(INK);
-        dateBtn.setPadding(0, dp(8), 0, dp(8));
-        updateDateBtn();
-        dateBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                new DatePickerDialog(MainActivity.this,
-                        new DatePickerDialog.OnDateSetListener() {
-                            @Override
-                            public void onDateSet(android.widget.DatePicker view, int y, int m, int d) {
-                                entryDate.set(y, m, d);
-                                updateDateBtn();
-                            }
-                        },
-                        entryDate.get(Calendar.YEAR),
-                        entryDate.get(Calendar.MONTH),
-                        entryDate.get(Calendar.DAY_OF_MONTH)).show();
-            }
+        subcategoryBtn=action("細分類（選填）",CARD,()->{
+            String[] details=ExpenseCategories.details(selectedCat);
+            String[] labels=new String[details.length+1];labels[0]="不分細";System.arraycopy(details,0,labels,1,details.length);
+            int checked=selectedSubcategory==null?0:java.util.Arrays.asList(labels).indexOf(selectedSubcategory);
+            new AlertDialog.Builder(this).setTitle("細分類").setSingleChoiceItems(labels,checked,(dialog,index)->{
+                selectedSubcategory=index==0?null:labels[index];updateSubcategory();dialog.dismiss();
+            }).setNegativeButton("取消",null).show();
         });
-        addWithMargin(form, dateBtn, 0, 6);
+        addWithMargin(form,subcategoryBtn,0,9);updateSubcategory();
+        form.addView(label("時間",12,MUTED,Typeface.BOLD));
+        LinearLayout when=row();
+        dateBtn=action("",CARD,()->{
+            DatePickerDialog dialog=new DatePickerDialog(this,(view,y,m,d)->{entryDate.set(y,m,d);updateDateBtn();},
+                entryDate.get(Calendar.YEAR),entryDate.get(Calendar.MONTH),entryDate.get(Calendar.DAY_OF_MONTH));
+            java.time.LocalDate today=java.time.LocalDate.now(SiteEvents.TAIPEI);
+            Calendar pickerLimit=Calendar.getInstance();
+            pickerLimit.set(today.getYear(),today.getMonthValue()-1,today.getDayOfMonth(),23,59,59);
+            dialog.getDatePicker().setMaxDate(pickerLimit.getTimeInMillis());dialog.show();
+        });
+        timeBtn=action("",CARD,()->new android.app.TimePickerDialog(this,(view,h,m)->{
+            entryDate.set(Calendar.HOUR_OF_DAY,h);entryDate.set(Calendar.MINUTE,m);
+            entryDate.set(Calendar.SECOND,0);entryDate.set(Calendar.MILLISECOND,0);preciseEntryTime=true;updateDateBtn();
+        },entryDate.get(Calendar.HOUR_OF_DAY),entryDate.get(Calendar.MINUTE),true).show());
+        weight(when,dateBtn);hspace(when,8);weight(when,timeBtn);
+        addWithMargin(form,when,3,9);updateDateBtn();
 
         form.addView(label("備註（可留白）", 12, MUTED, Typeface.BOLD));
         noteInput = new EditText(this);
@@ -529,14 +547,29 @@ public class MainActivity extends AppCompatActivity {
             chip.setTypeface(null, Typeface.NORMAL);
         }
         chip.setTextColor(INK);
+        chip.setSelected(selected);
         chip.setBackground(g);
     }
 
-    private void updateDateBtn() {
-        dateBtn.setText(new SimpleDateFormat("yyyy/MM/dd (E)", Locale.TAIWAN).format(entryDate.getTime()));
+    private void updateSubcategory(){
+        subcategoryBtn.setVisibility(ExpenseCategories.details(selectedCat).length==0?View.GONE:View.VISIBLE);
+        subcategoryBtn.setText(selectedSubcategory==null?"細分類（選填）":"細分類："+selectedSubcategory);
+    }
+    private static String taipeiDate(long ms,String pattern){
+        SimpleDateFormat format=new SimpleDateFormat(pattern,Locale.TAIWAN);
+        format.setTimeZone(java.util.TimeZone.getTimeZone("Asia/Taipei"));
+        return format.format(new java.util.Date(ms));
+    }
+    private void updateDateBtn(){
+        long ms=entryDate.getTimeInMillis();
+        dateBtn.setText(taipeiDate(ms,"yyyy/MM/dd"));
+        timeBtn.setText(preciseEntryTime?taipeiDate(ms,"HH:mm"):"加上時間");
+        dateBtn.setContentDescription("支出日期 "+dateBtn.getText());
+        timeBtn.setContentDescription("支出時間 "+timeBtn.getText());
     }
 
     private void saveExpense() {
+        if(screen.expenseId>0&&editingDraft==null){toast("找不到要修改的支出");return;}
         String raw = amountInput.getText().toString().trim();
         double amount;
         try {
@@ -545,17 +578,21 @@ public class MainActivity extends AppCompatActivity {
             Toast.makeText(this, "請輸入金額", Toast.LENGTH_SHORT).show();
             return;
         }
-        if (!Double.isFinite(amount) || amount <= 0 || amount > 99999999 || (amount != Math.floor(amount) && (screen.expenseId==0 || editingDraft==null || amount!=editingDraft.amount))) {
-            Toast.makeText(this, "請輸入大於 0 的台幣整數（最多 8 位）", Toast.LENGTH_SHORT).show();
+        if (!Double.isFinite(amount) || amount <= 0 || amount > 999999999 || (!raw.matches("[0-9]{1,9}") && (screen.expenseId==0 || editingDraft==null || amount!=editingDraft.amount))) {
+            Toast.makeText(this, "請輸入 1 到 999,999,999 元的整數", Toast.LENGTH_SHORT).show();
             return;
         }
         if (selectedCat == null) {
             Toast.makeText(this, "請選一個分類", Toast.LENGTH_SHORT).show();
             return;
         }
-        String date = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(entryDate.getTime());
-        long now = System.currentTimeMillis();
-        Expense e=new Expense(now, date, amount, selectedCat, noteInput.getText().toString().trim(), now);
+        long now=System.currentTimeMillis(),when=entryDate.getTimeInMillis();
+        String date=taipeiDate(when,"yyyy-MM-dd");
+        if(date.compareTo(taipeiDate(now,"yyyy-MM-dd"))>0||preciseEntryTime&&when>now){toast("支出時間不能晚於現在");return;}
+        String note=noteInput.getText().toString().trim();
+        if(note.codePointCount(0,note.length())>120 && (editingDraft==null||!note.equals(editingDraft.note))){noteInput.setError("備註最多 120 字");return;}
+        Expense e=new Expense(now,date,amount,selectedCat,note,now);
+        e.subcategory=selectedSubcategory;e.spentAt=preciseEntryTime?when:0;
         if(screen.expenseId>0&&editingDraft!=null){e.id=editingDraft.id;e.createdAt=editingDraft.createdAt;e.localReceiptId=editingDraft.localReceiptId;}
         if(!store.put(e)){toast("這筆記帳沒有存成功，請再試一次");return;}
         toast(screen.expenseId>0?"已儲存修改":"已記下來了");
@@ -581,9 +618,9 @@ public class MainActivity extends AppCompatActivity {
 
         LinearLayout mid = new LinearLayout(this);
         mid.setOrientation(LinearLayout.VERTICAL);
-        String title = e.cat + (e.note.isEmpty() ? "" : " · " + e.note);
+        String title = e.cat + (e.subcategory==null?"":" · "+e.subcategory) + (e.note.isEmpty() ? "" : " · " + e.note);
         mid.addView(label(title, 14, INK, Typeface.BOLD));
-        mid.addView(label(e.date, 11, MUTED, Typeface.NORMAL));
+        mid.addView(label(e.date+(e.spentAt>0?" · "+taipeiDate(e.spentAt,"HH:mm"):""),11,MUTED,Typeface.NORMAL));
         inner.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
 
         inner.addView(label(money(e.amount), 15, ACCENT, Typeface.BOLD));
@@ -2004,11 +2041,11 @@ public class MainActivity extends AppCompatActivity {
     }
     private void saveForm(Screen route){
         if(!ADD.equals(route.kind)||amountInput==null)return;
-        route.draftAmount=amountInput.getText().toString();route.draftNote=noteInput.getText().toString();route.draftCategory=selectedCat;route.draftDate=entryDate.getTimeInMillis();
+        route.draftAmount=amountInput.getText().toString();route.draftNote=noteInput.getText().toString();route.draftCategory=selectedCat;route.draftSubcategory=selectedSubcategory;route.draftDate=entryDate.getTimeInMillis();route.draftPreciseTime=preciseEntryTime;
     }
     private void restoreForm(Screen route){
         if(route.draftAmount==null)return;
-        amountInput.setText(route.draftAmount);noteInput.setText(route.draftNote);selectedCat=route.draftCategory;entryDate.setTimeInMillis(route.draftDate);updateDateBtn();for(TextView chip:chipViews)styleChip(chip,chip.getTag().equals(selectedCat));
+        amountInput.setText(route.draftAmount);noteInput.setText(route.draftNote);selectedCat=route.draftCategory;selectedSubcategory=route.draftSubcategory;entryDate.setTimeInMillis(route.draftDate);preciseEntryTime=route.draftPreciseTime;updateDateBtn();updateSubcategory();for(TextView chip:chipViews)styleChip(chip,chip.getTag().equals(selectedCat));
     }
     @Override protected void onSaveInstanceState(Bundle out){
         super.onSaveInstanceState(out);
@@ -2017,8 +2054,8 @@ public class MainActivity extends AppCompatActivity {
         if(preferenceBudgetField!=null)screen.prefBudget=preferenceBudgetField.getText().toString();
         ArrayList<Bundle> encoded=new ArrayList<>();for(Screen v:stack)encoded.add(pack(v));encoded.add(pack(screen));out.putParcelableArrayList("routes",encoded);out.putInt("tab",currentTab);out.putBoolean("defer",widgetDeferredOnboarding);
     }
-    private Bundle pack(Screen s){Bundle b=new Bundle();b.putString("kind",s.kind);b.putString("id",s.id);b.putString("query",s.query);b.putInt("cat",s.cat);b.putInt("sort",s.sort);b.putInt("scroll",s.scroll);b.putInt("shown",s.shown);b.putInt("offerMonth",s.offerMonth);b.putInt("offerDay",s.offerDay);b.putInt("statsOffset",s.statsOffset);b.putInt("statsPeriod",s.statsPeriod.ordinal());b.putLong("expense",s.expenseId);b.putBoolean("low",s.lowOnly);b.putString("draftA",s.draftAmount);b.putString("draftN",s.draftNote);b.putString("draftC",s.draftCategory);b.putLong("draftD",s.draftDate);b.putInt("prefStep",s.prefStep);b.putInt("prefCats",s.prefCats);b.putString("prefGoal",s.prefGoal);b.putString("prefBudget",s.prefBudget);return b;}
-    private Screen unpack(Bundle b){Screen s=new Screen(b.getString("kind",HOME));s.id=b.getString("id","");s.query=b.getString("query","");s.cat=b.getInt("cat");s.sort=b.getInt("sort");s.scroll=b.getInt("scroll");s.shown=b.getInt("shown");s.offerMonth=b.getInt("offerMonth");s.offerDay=b.getInt("offerDay");s.statsOffset=Math.min(0,b.getInt("statsOffset"));s.statsPeriod=LedgerStats.Period.values()[Math.max(0,Math.min(2,b.getInt("statsPeriod",1)))];s.expenseId=b.getLong("expense");s.lowOnly=b.getBoolean("low");s.draftAmount=b.getString("draftA");s.draftNote=b.getString("draftN");s.draftCategory=b.getString("draftC");s.draftDate=b.getLong("draftD");s.prefStep=b.getInt("prefStep");s.prefCats=b.getInt("prefCats");s.prefGoal=b.getString("prefGoal","");s.prefBudget=b.getString("prefBudget","");return s;}
+    private Bundle pack(Screen s){Bundle b=new Bundle();b.putString("kind",s.kind);b.putString("id",s.id);b.putString("query",s.query);b.putInt("cat",s.cat);b.putInt("sort",s.sort);b.putInt("scroll",s.scroll);b.putInt("shown",s.shown);b.putInt("offerMonth",s.offerMonth);b.putInt("offerDay",s.offerDay);b.putInt("statsOffset",s.statsOffset);b.putInt("statsPeriod",s.statsPeriod.ordinal());b.putLong("expense",s.expenseId);b.putBoolean("low",s.lowOnly);b.putString("draftA",s.draftAmount);b.putString("draftN",s.draftNote);b.putString("draftC",s.draftCategory);b.putString("draftS",s.draftSubcategory);b.putLong("draftD",s.draftDate);b.putBoolean("draftT",s.draftPreciseTime);b.putInt("prefStep",s.prefStep);b.putInt("prefCats",s.prefCats);b.putString("prefGoal",s.prefGoal);b.putString("prefBudget",s.prefBudget);return b;}
+    private Screen unpack(Bundle b){Screen s=new Screen(b.getString("kind",HOME));s.id=b.getString("id","");s.query=b.getString("query","");s.cat=b.getInt("cat");s.sort=b.getInt("sort");s.scroll=b.getInt("scroll");s.shown=b.getInt("shown");s.offerMonth=b.getInt("offerMonth");s.offerDay=b.getInt("offerDay");s.statsOffset=Math.min(0,b.getInt("statsOffset"));s.statsPeriod=LedgerStats.Period.values()[Math.max(0,Math.min(2,b.getInt("statsPeriod",1)))];s.expenseId=b.getLong("expense");s.lowOnly=b.getBoolean("low");s.draftAmount=b.getString("draftA");s.draftNote=b.getString("draftN");s.draftCategory=b.getString("draftC");s.draftSubcategory=b.getString("draftS");s.draftDate=b.getLong("draftD");s.draftPreciseTime=b.getBoolean("draftT");s.prefStep=b.getInt("prefStep");s.prefCats=b.getInt("prefCats");s.prefGoal=b.getString("prefGoal","");s.prefBudget=b.getString("prefBudget","");return s;}
     @SuppressWarnings("deprecation") private void restoreUi(Bundle state){
         currentTab=state.getInt("tab",0);widgetDeferredOnboarding=state.getBoolean("defer");
         ArrayList<Bundle> a=state.getParcelableArrayList("routes");if(a!=null&&!a.isEmpty()){for(int i=0;i<a.size()-1;i++)stack.add(unpack(a.get(i)));screen=unpack(a.get(a.size()-1));}
@@ -2116,7 +2153,7 @@ public class MainActivity extends AppCompatActivity {
     }
     @Override public void onRequestPermissionsResult(int code,String[] perms,int[] result){
         super.onRequestPermissionsResult(code,perms,result);
-        if(code==3011){if(screen!=null)renderHere();return;}
+        if(code==3011){if(screen!=null&&TOOLS.equals(screen.kind))renderHere();return;}
         if(code==NOTICE_PERMISSION){if(result.length>0&&result[0]==PackageManager.PERMISSION_GRANTED)postLocalTestNotice();else toast("未允許通知，目標價設定仍保留");}
     }
 }
