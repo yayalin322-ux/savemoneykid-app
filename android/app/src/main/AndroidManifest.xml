@@ -27,5 +27,8 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/carrier_widget" />
         </receiver>
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.review" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/review_share_paths" />
+        </provider>
     </application>
 </manifest>

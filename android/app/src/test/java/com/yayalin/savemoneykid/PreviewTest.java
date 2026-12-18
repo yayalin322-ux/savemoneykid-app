@@ -187,6 +187,31 @@ public class PreviewTest {
         assertNotNull(text(a,"發票總額"));assertNotNull(text(a,"確認入帳 NT$340"));
         assertTrue(new ExpenseStore(a.getFilesDir()).all().isEmpty());
     }
+    @Test public void recapNavigatesAndExportsOnlyTheChosenCard()throws Exception {
+        MainActivity a=app();skip(a);a.showTab(2);
+        String today=java.time.LocalDate.now(SiteEvents.TAIPEI).toString();
+        Expense e=new Expense(1,today,90,"午餐","測試備註不應公開",1);e.subcategory="便當";
+        assertTrue(new ExpenseStore(a.getFilesDir()).put(e));
+        // Reload the ledger once after writing the fixture to local storage.
+        a=app();a.showTab(2);click(a,"查看每週回顧");
+        ReviewPlayer player=(ReviewPlayer)find(root(a),v->v instanceof ReviewPlayer);
+        assertNotNull(player);assertEquals("每週回顧",player.page().headline);
+        snap(a,"parity-recap-cover");
+        click(a,"下一段");assertEquals("記了 1 筆帳",player.page().headline);
+        click(a,"下一段");assertEquals("NT$90",player.page().headline);
+        snap(a,"parity-recap-total");
+        for(ReviewStory.Page page:player.pages())assertFalse((page.label+page.headline+page.sub).contains(e.note));
+        java.io.File file=ReviewExport.image(a,player.page());
+        Bitmap bmp=android.graphics.BitmapFactory.decodeFile(file.getAbsolutePath());
+        assertEquals(1080,bmp.getWidth());assertEquals(1920,bmp.getHeight());bmp.recycle();
+        Intent chooser=ReviewExport.chooser(a,file,"image/png","分享回顧");
+        assertEquals(Intent.ACTION_CHOOSER,chooser.getAction());
+        Intent outgoing=chooser.getParcelableExtra(Intent.EXTRA_INTENT);
+        assertEquals("image/png",outgoing.getType());assertNull(outgoing.getComponent());
+        assertTrue((outgoing.getFlags()&Intent.FLAG_GRANT_READ_URI_PERMISSION)!=0);
+        assertFalse((outgoing.getFlags()&Intent.FLAG_GRANT_WRITE_URI_PERMISSION)!=0);
+        assertTrue(file.delete());
+    }
     @Test public void currentLedgerRendersWeekMonthYearWithAccessibleChart()throws Exception {
         MainActivity a=app();skip(a);click(a,"＋ 記一筆");setAmount(a,"125");click(a,"午餐");click(a,"儲存這一筆");
         click(a,"看月總覽");assertNotNull(text(a,"每日支出"));

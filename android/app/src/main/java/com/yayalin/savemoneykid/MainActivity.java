@@ -1,6 +1,7 @@
 package com.yayalin.savemoneykid;
 
 import androidx.appcompat.app.AppCompatActivity;
+import android.content.Context;
 import com.google.android.material.button.MaterialButton;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
@@ -86,6 +87,8 @@ public class MainActivity extends AppCompatActivity {
 
     private ExpenseStore store;
     private PriceWatches priceWatches;
+    private ReviewFootprints footprints;
+    private static final java.util.concurrent.Executor REVIEW_EXPORTS=java.util.concurrent.Executors.newSingleThreadExecutor();
     private FrameLayout content;
     private LinearLayout toolbar;
     private TextView barTitle;
@@ -98,7 +101,7 @@ public class MainActivity extends AppCompatActivity {
     private Expense editingDraft;
     private static final String[] TAB_NAMES={"首頁","逛好康","記帳","設定"};
     private static final int[] TAB_ICONS={R.drawable.smk_nav_home,R.drawable.smk_nav_bag,R.drawable.smk_nav_book,R.drawable.smk_nav_tools};
-    private static final String HOME="home", DEALS="deals", LEDGER="ledger", TOOLS="tools", ADD="add", MONTH="month", SEARCH="search", CART="cart", DETAIL="detail", TOPIC="topic", OFFER="offer", PREF="pref", INTRO="intro", ALERTS="alerts", CONSENT="consent", LEGAL="legal", RECEIPT="receipt";
+    private static final String HOME="home", DEALS="deals", LEDGER="ledger", TOOLS="tools", ADD="add", MONTH="month", SEARCH="search", CART="cart", DETAIL="detail", TOPIC="topic", OFFER="offer", PREF="pref", INTRO="intro", ALERTS="alerts", CONSENT="consent", LEGAL="legal", RECEIPT="receipt", REVIEW="review";
     private static final int PEACH=0xFFFBE4DC;
     private final ArrayList<Screen> stack=new ArrayList<>();
     private Screen screen=new Screen(HOME);
@@ -115,7 +118,7 @@ public class MainActivity extends AppCompatActivity {
         long draftDate;
         int prefStep, prefCats;
         String prefGoal="", prefBudget="", quickAmount="", quickSaved;
-        int cat, sort, scroll, shown, offerMonth, offerDay, statsOffset;
+        int cat, sort, scroll, shown, offerMonth, offerDay, statsOffset, reviewIndex;
         LedgerStats.Period statsPeriod=LedgerStats.Period.MONTH;
         long expenseId;
         boolean lowOnly, focus, receiptBusy, receiptByItems, draftPreciseTime;
@@ -164,6 +167,8 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(state);
         store = new ExpenseStore(getFilesDir());
         priceWatches=new PriceWatches(this);
+        footprints=new ReviewFootprints(this);
+        Context app=getApplicationContext();REVIEW_EXPORTS.execute(()->ReviewExport.cleanup(app));
         Sync.loadCache(this);
         restoreLocal();
         Window w = getWindow();
@@ -324,13 +329,14 @@ public class MainActivity extends AppCompatActivity {
         boolean intro=INTRO.equals(screen.kind);
         backShortcut.setVisibility(stack.isEmpty()&&!(questionScreen()&&screen.prefStep>0)?View.GONE:View.VISIBLE);
         toolbar.setVisibility(View.VISIBLE);
-        navWrap.setVisibility(questionScreen()||SEARCH.equals(screen.kind)?View.GONE:View.VISIBLE);
+        navWrap.setVisibility(questionScreen()||SEARCH.equals(screen.kind)||REVIEW.equals(screen.kind)?View.GONE:View.VISIBLE);
         selectTabIndicator();refreshCartBadge();
         View panel;
         switch(screen.kind){
             case DEALS: barTitle.setText("逛好康");panel=buildDeals();break;
             case LEDGER: barTitle.setText("記帳");panel=buildLedger();break;
             case ADD: barTitle.setText(screen.expenseId>0?"編輯支出":"記一筆");panel=buildAdd();break;
+            case REVIEW: barTitle.setText(ReviewStory.name(screen.statsPeriod));panel=buildReview();break;
             case MONTH: barTitle.setText("記帳統計");panel=buildOverview();break;
             case RECEIPT: barTitle.setText("掃描紙本發票");panel=buildReceipt();break;
             case TOOLS: barTitle.setText("設定");panel=buildTools();break;
@@ -680,6 +686,7 @@ public class MainActivity extends AppCompatActivity {
             totalCard.addView(caption("共 "+items.size()+" 筆 · 平均每筆 "+money(total/items.size())));
         }
         addWithMargin(col,totalCard,0,12);
+        addWithMargin(col,action(ReviewStory.name(screen.statsPeriod),YELLOW,()->openReview(screen.statsPeriod,screen.statsOffset)),0,12);
 
         // 分類佔比
         LinearLayout catCard = card(16);
@@ -1560,6 +1567,7 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout b=row();weight(b,action("＋ 記一筆",YELLOW,()->beginEntry(null,false)));hspace(b,8);weight(b,action("看月總覽",CARD,this::monthNow));addWithMargin(p,b,0,16);
         addWithMargin(p,action("掃描紙本發票",CARD,()->open(new Screen(RECEIPT))),0,14);
         addWithMargin(p,quickLedger(),0,13);
+        addWithMargin(p,action("查看每週回顧",CARD,()->openReview(LedgerStats.Period.WEEK,0)),0,11);
         section(p,"最近紀錄",null,CARD,null);List<Expense> all=store.all();if(all.isEmpty())p.addView(caption("還沒有紀錄，先記下今天的第一筆。"));else p.addView(caption("點選一筆就能編輯或刪除。"));
         for(int i=0;i<Math.min(30,all.size());i++)p.addView(entryRow(all.get(i),true));return s;
     }
@@ -1669,6 +1677,42 @@ public class MainActivity extends AppCompatActivity {
         input.setText("");hideKeyboard();
         screen.quickSaved="已存 "+money(amount)+" · "+category+(subcategory==null?"":" · "+subcategory);
         renderHere();
+    }
+    private void openReview(LedgerStats.Period period,int offset){
+        Screen next=new Screen(REVIEW);next.statsPeriod=period;next.statsOffset=offset;open(next);
+    }
+    private View buildReview(){
+        Screen owner=screen;LinearLayout layout=vertical();layout.setPadding(dp(16),dp(10),dp(16),dp(12));
+        long savings=0;
+        for(Map.Entry<String,Integer> row:cart.entrySet()){
+            Catalog.Product item=Catalog.byId(row.getKey());
+            if(item!=null)savings+=Math.max(0L,(long)item.average-item.price)*row.getValue();
+        }
+        List<ReviewStory.Page> story=ReviewStory.build(owner.statsPeriod,owner.statsOffset,java.time.LocalDate.now(SiteEvents.TAIPEI),store.all(),
+            footprints.top(Catalog.ALL),footprints.distinct(),footprints.opens(),footprints.eventCount(),footprints.latestEvent(),savings);
+        ReviewPlayer player=new ReviewPlayer(this,story,owner.reviewIndex,index->owner.reviewIndex=index);
+        layout.addView(player,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout step=row();
+        weight(step,action("上一段",CARD,()->player.step(-1)));hspace(step,5);
+        weight(step,action("播放／暫停",CARD,()->player.pause(!player.paused())));hspace(step,5);weight(step,action("下一段",CARD,()->player.step(1)));
+        addWithMargin(layout,step,5,5);
+        TextView image=action("分享這段成圖片",YELLOW,null);
+        image.setOnClickListener(v->{
+            image.setEnabled(false);player.sharing(true);ReviewStory.Page page=player.page();
+            REVIEW_EXPORTS.execute(()->{
+                File created=null;try{created=ReviewExport.image(getApplicationContext(),page);}catch(Exception ignored){}
+                File ready=created;runOnUiThread(()->{
+                    if(screen!=owner||isFinishing()||isDestroyed()){if(ready!=null)ready.delete();return;}
+                    image.setEnabled(true);player.sharing(false);
+                    if(ready==null){toast("圖片沒有產生成功，請再試一次。");return;}
+                    try{startActivity(ReviewExport.chooser(this,ready,"image/png","分享這段回顧"));}
+                    catch(RuntimeException failure){ready.delete();toast("無法開啟分享");}
+                });
+            });
+        });
+        addWithMargin(layout,image,0,5);
+        addWithMargin(layout,caption("點左回上段 · 點右跳下段 · 左右滑也可以"),3,2);
+        return layout;
     }
     private void launchReceiptCamera(){
         if(receiptScanner!=null||!RECEIPT.equals(screen.kind)||screen.receiptBusy)return;
@@ -1894,6 +1938,7 @@ public class MainActivity extends AppCompatActivity {
     private void openProduct(Catalog.Product p){
         if(SEARCH.equals(screen.kind)&&!Catalog.select(screen.query,screen.cat,screen.sort,screen.lowOnly).isEmpty())remember(screen.query);
         priceWatches.seen(p);
+        if(Catalog.usingRemote())footprints.seenProduct(p.id);
         Screen next=new Screen(DETAIL);next.id=p.id;open(next);
     }
     private LinearLayout illustration(Catalog.Product p,int iconSize){
@@ -2117,7 +2162,7 @@ public class MainActivity extends AppCompatActivity {
         TextView title=heading(offer.title,15);title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         addWithMargin(card,title,3,3);
         if (!offer.label.isEmpty()) card.addView(caption(offer.label));
-        card.setMinimumHeight(dp(52));card.setOnClickListener(v->{Screen next=new Screen(OFFER);next.id=offer.id;open(next);});
+        card.setMinimumHeight(dp(52));card.setOnClickListener(v->{footprints.seenEvent(offer.id,offer.title);Screen next=new Screen(OFFER);next.id=offer.id;open(next);});
         addWithMargin(column,card,0,9);
     }
     private View buildOfferDetail() {
@@ -2198,8 +2243,8 @@ public class MainActivity extends AppCompatActivity {
         if(preferenceBudgetField!=null)screen.prefBudget=preferenceBudgetField.getText().toString();
         ArrayList<Bundle> encoded=new ArrayList<>();for(Screen v:stack)encoded.add(pack(v));encoded.add(pack(screen));out.putParcelableArrayList("routes",encoded);out.putInt("tab",currentTab);out.putBoolean("defer",widgetDeferredOnboarding);
     }
-    private Bundle pack(Screen s){Bundle b=new Bundle();b.putString("kind",s.kind);b.putString("id",s.id);b.putString("query",s.query);b.putInt("cat",s.cat);b.putInt("sort",s.sort);b.putInt("scroll",s.scroll);b.putInt("shown",s.shown);b.putInt("offerMonth",s.offerMonth);b.putInt("offerDay",s.offerDay);b.putInt("statsOffset",s.statsOffset);b.putInt("statsPeriod",s.statsPeriod.ordinal());b.putLong("expense",s.expenseId);b.putBoolean("low",s.lowOnly);b.putString("draftA",s.draftAmount);b.putString("draftN",s.draftNote);b.putString("draftC",s.draftCategory);b.putString("draftS",s.draftSubcategory);b.putLong("draftD",s.draftDate);b.putBoolean("draftT",s.draftPreciseTime);b.putInt("prefStep",s.prefStep);b.putInt("prefCats",s.prefCats);b.putString("prefGoal",s.prefGoal);b.putString("prefBudget",s.prefBudget);b.putString("qa",s.quickAmount);b.putString("qs",s.quickSaved);return b;}
-    private Screen unpack(Bundle b){Screen s=new Screen(b.getString("kind",HOME));s.id=b.getString("id","");s.query=b.getString("query","");s.cat=b.getInt("cat");s.sort=b.getInt("sort");s.scroll=b.getInt("scroll");s.shown=b.getInt("shown");s.offerMonth=b.getInt("offerMonth");s.offerDay=b.getInt("offerDay");s.statsOffset=Math.min(0,b.getInt("statsOffset"));s.statsPeriod=LedgerStats.Period.values()[Math.max(0,Math.min(2,b.getInt("statsPeriod",1)))];s.expenseId=b.getLong("expense");s.lowOnly=b.getBoolean("low");s.draftAmount=b.getString("draftA");s.draftNote=b.getString("draftN");s.draftCategory=b.getString("draftC");s.draftSubcategory=b.getString("draftS");s.draftDate=b.getLong("draftD");s.draftPreciseTime=b.getBoolean("draftT");s.prefStep=b.getInt("prefStep");s.prefCats=b.getInt("prefCats");s.prefGoal=b.getString("prefGoal","");s.prefBudget=b.getString("prefBudget","");s.quickAmount=b.getString("qa","");s.quickSaved=b.getString("qs");return s;}
+    private Bundle pack(Screen s){Bundle b=new Bundle();b.putString("kind",s.kind);b.putString("id",s.id);b.putString("query",s.query);b.putInt("cat",s.cat);b.putInt("sort",s.sort);b.putInt("scroll",s.scroll);b.putInt("shown",s.shown);b.putInt("offerMonth",s.offerMonth);b.putInt("offerDay",s.offerDay);b.putInt("reviewIndex",s.reviewIndex);b.putInt("statsOffset",s.statsOffset);b.putInt("statsPeriod",s.statsPeriod.ordinal());b.putLong("expense",s.expenseId);b.putBoolean("low",s.lowOnly);b.putString("draftA",s.draftAmount);b.putString("draftN",s.draftNote);b.putString("draftC",s.draftCategory);b.putString("draftS",s.draftSubcategory);b.putLong("draftD",s.draftDate);b.putBoolean("draftT",s.draftPreciseTime);b.putInt("prefStep",s.prefStep);b.putInt("prefCats",s.prefCats);b.putString("prefGoal",s.prefGoal);b.putString("prefBudget",s.prefBudget);b.putString("qa",s.quickAmount);b.putString("qs",s.quickSaved);return b;}
+    private Screen unpack(Bundle b){Screen s=new Screen(b.getString("kind",HOME));s.id=b.getString("id","");s.query=b.getString("query","");s.cat=b.getInt("cat");s.sort=b.getInt("sort");s.scroll=b.getInt("scroll");s.shown=b.getInt("shown");s.offerMonth=b.getInt("offerMonth");s.offerDay=b.getInt("offerDay");s.reviewIndex=b.getInt("reviewIndex");s.statsOffset=Math.min(0,b.getInt("statsOffset"));s.statsPeriod=LedgerStats.Period.values()[Math.max(0,Math.min(2,b.getInt("statsPeriod",1)))];s.expenseId=b.getLong("expense");s.lowOnly=b.getBoolean("low");s.draftAmount=b.getString("draftA");s.draftNote=b.getString("draftN");s.draftCategory=b.getString("draftC");s.draftSubcategory=b.getString("draftS");s.draftDate=b.getLong("draftD");s.draftPreciseTime=b.getBoolean("draftT");s.prefStep=b.getInt("prefStep");s.prefCats=b.getInt("prefCats");s.prefGoal=b.getString("prefGoal","");s.prefBudget=b.getString("prefBudget","");s.quickAmount=b.getString("qa","");s.quickSaved=b.getString("qs");return s;}
     @SuppressWarnings("deprecation") private void restoreUi(Bundle state){
         currentTab=state.getInt("tab",0);widgetDeferredOnboarding=state.getBoolean("defer");
         ArrayList<Bundle> a=state.getParcelableArrayList("routes");if(a!=null&&!a.isEmpty()){for(int i=0;i<a.size()-1;i++)stack.add(unpack(a.get(i)));screen=unpack(a.get(a.size()-1));}
