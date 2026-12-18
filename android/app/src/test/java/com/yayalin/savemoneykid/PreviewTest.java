@@ -49,7 +49,7 @@ public class PreviewTest {
         click(a,"測試綠茶");
         assertNotNull(text(a,"酷澎目前價格"));assertNotNull(containsText(a,"近 30 天最低"));assertNotNull(containsText(a,"上次查價：12/15"));
         snap(a,"live-detail");
-        click(a,"購買");
+        click(a,"前往購買");
         android.content.Intent started=shadowOf(a).getNextStartedActivity();
         assertNotNull(started);assertEquals(android.content.Intent.ACTION_VIEW,started.getAction());assertEquals("https://aff.example/1",started.getDataString());
         a.getSharedPreferences("local_target_prices",0).edit().putInt("cp1",30).commit();
@@ -102,7 +102,7 @@ public class PreviewTest {
         assertNotNull(text(a,"你的逛法：想挖好康"));assertNotNull(text(a,"購物預算 NT$3,000 · 已記 NT$0"));
         assertEquals(3,a.getSharedPreferences("preview_local",0).getInt("prefer_cats",0));
         snap(a,"home");a.showTab(1);snap(a,"deals");assertNotNull(text(a,"快到期專區"));
-        for(String topic:Catalog.TOPICS){click(a,topic);assertNotNull(text(a,"以下是範例內容，不是可領取的優惠。"));a.getOnBackPressedDispatcher().onBackPressed();}
+        for(String topic:Catalog.TOPICS){click(a,topic);assertNotNull(text(a,topic.equals("好康日曆")?"點一個日期看當天的優惠。":"以下是範例內容，不是可領取的優惠。"));a.getOnBackPressedDispatcher().onBackPressed();}
     }
     @Test public void recordCopyAndMonthAreLocal(){
         MainActivity a=app();skip(a);click(a,"＋ 記一筆");setAmount(a,"0");click(a,"餐飲");click(a,"儲存這一筆");assertNotNull(text(a,"儲存這一筆"));
@@ -181,13 +181,33 @@ public class PreviewTest {
         a.getSharedPreferences("tools",0).edit().remove("carrier").apply();
         View cleared=CarrierWidget.view(a,23).apply(a.getApplicationContext(),null);assertEquals(View.GONE,cleared.findViewById(R.id.widget_barcode_image).getVisibility());
     }
-    @Test public void shareImageAndTextContainOnlyPublicProduct()throws Exception{
-        MainActivity a=app();Catalog.Product p=Catalog.byId("demo-2");String t=MainActivity.publicProductText(p);assertTrue(t.contains("範例"));assertTrue(t.contains(p.name));assertFalse(t.contains("http"));
-        java.lang.reflect.Method method=MainActivity.class.getDeclaredMethod("productCard",Catalog.Product.class);method.setAccessible(true);Bitmap b=(Bitmap)method.invoke(a,p);VisualRenderTest.savePng(b,"preview-share.png");b.recycle();
-        java.lang.reflect.Method launch=MainActivity.class.getDeclaredMethod("shareProduct",Catalog.Product.class,boolean.class);launch.setAccessible(true);launch.invoke(a,p,true);
-        Intent chooser=shadowOf(a).getNextStartedActivity();assertNotNull(chooser);Intent share=chooser.getParcelableExtra(Intent.EXTRA_INTENT);assertNotNull(share);assertEquals("image/png",share.getType());
-        android.net.Uri uri=share.getParcelableExtra(Intent.EXTRA_STREAM);assertNotNull(uri);assertTrue(uri.getAuthority().endsWith(".share"));assertEquals("content",uri.getScheme());
-        assertTrue((share.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION)!=0);
+    @Test public void shareUsesOnlyTheSiteProductLink()throws Exception {
+        MainActivity a=app();skip(a);
+        try {
+            assertEquals(2,Catalog.useRemote(FIXTURE.replace("\"id\":1,","\"id\":1,\"slug\":\"tea-1\",")));
+            a.showTab(1); click(a,"測試綠茶"); click(a,"分享好康");
+            Intent chooser=shadowOf(a).getNextStartedActivity(); assertNotNull(chooser);
+            Intent share=chooser.getParcelableExtra(Intent.EXTRA_INTENT); assertNotNull(share);
+            assertEquals("text/plain",share.getType());
+            assertEquals("https://savemoneykid.yayalin.com/products/tea-1",share.getStringExtra(Intent.EXTRA_TEXT));
+            assertNull(share.getParcelableExtra(Intent.EXTRA_STREAM));
+            assertNull(Catalog.byId("cp2").pageSlug);
+            assertEquals("https://aff.example/2",Catalog.byId("cp2").shareUrl());
+        } finally { Catalog.useDemo(); }
+    }
+    @Test public void websiteCalendarUsesOnlyValidatedOffersAndPreservesSelectedDay() throws Exception {
+        MainActivity a=app(); skip(a);
+        java.time.LocalDate day = java.time.LocalDate.now(SiteEvents.TAIPEI);
+        String payload = "{\"events\":[{\"id\":1,\"badge\":\"優惠碼\",\"eventDate\":\""+day+"\",\"title\":\"測試網站優惠\",\"summary\":\"示範優惠說明\",\"content\":\"檔期：示範\\n適用條件\\n來源：https://example.invalid/official\"}]}";
+        java.nio.file.Files.write(new java.io.File(a.getFilesDir(),"public-events-v1.json").toPath(),payload.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        a.showTab(1); click(a,"好康日曆");
+        clickUp(exactDesc(a,day.getDayOfMonth()+" 日，有 1 個優惠活動"));
+        assertNotNull(text(a,day.getDayOfMonth()+" 日的優惠"));
+        assertNull(text(a,"以下是範例內容，不是可領取的優惠。"));
+        snap(a,"parity-offer-calendar");
+        click(a,"測試網站優惠"); assertNotNull(text(a,"示範優惠說明")); assertNotNull(text(a,"查看原始公告"));
+        snap(a,"parity-offer-detail");
+        a.getOnBackPressedDispatcher().onBackPressed(); assertNotNull(text(a,day.getDayOfMonth()+" 日的優惠"));
     }
     @Test public void targetPriceIsLocalAndOnlyNamedTestNotifies()throws Exception{
         MainActivity a=app();skip(a);a.showTab(1);String title=Catalog.byId("demo-3").name;click(a,title);

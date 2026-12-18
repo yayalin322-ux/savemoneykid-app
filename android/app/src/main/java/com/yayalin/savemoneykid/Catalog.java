@@ -16,6 +16,7 @@ final class Catalog {
         final int[] history;
         final boolean newItem, limited;
         final String imageUrl, link, checkedAt;
+        String pageSlug;
         Product(String id, String name, int cat, String keywords, int icon, int price, int avg, boolean fresh, boolean limited, int... hist) {
             this(id,name,DEMO_CATEGORIES[cat],keywords,icon,price,avg,fresh,limited,0,null,null,"",hist);
         }
@@ -25,6 +26,12 @@ final class Catalog {
             this.low30=low30; this.imageUrl=imageUrl==null||imageUrl.isEmpty()?null:imageUrl;
             this.link=link==null||link.isEmpty()?null:link; this.checkedAt=checkedAt==null?"":checkedAt;
         }
+        String shareUrl() {
+            if (pageSlug != null && !pageSlug.isEmpty() && !pageSlug.equals(".") && !pageSlug.equals("..")) {
+                return "https://savemoneykid.yayalin.com/products/" + android.net.Uri.encode(pageSlug);
+            }
+            return SiteEvents.safeLink(link == null ? "" : link);
+        }
         int low() {int m=low30>0?low30:Integer.MAX_VALUE;for(int v:history)m=Math.min(m,v);return m==Integer.MAX_VALUE?price:m;}
         int pastLow() {
             int low=Integer.MAX_VALUE;
@@ -33,7 +40,7 @@ final class Catalog {
             return low==Integer.MAX_VALUE?price:low;
         }
         int suggestedTarget(){return Math.min(pastLow(),price);}
-        int discount() {return Math.max(0, (average-price)*100/average);}
+        int discount() {return average > 0 ? Math.max(0, (int)((average-price)*100L/average)) : 0;}
         boolean matches(String q) {
             String text = normalized(name + " " + category + " " + keywords);
             for (String token : normalized(q).split("\\s+")) if (!text.contains(token)) return false;
@@ -106,9 +113,11 @@ final class Catalog {
                 int[] h=new int[hist.size()];for(int j=0;j<h.length;j++)h[j]=hist.get(j);
                 boolean fresh=false;String created=o.optString("createdAt","");
                 try{fresh=!created.isEmpty()&&java.time.Duration.between(java.time.Instant.parse(created),now).toDays()<8;}catch(Exception ignored){}
-                out.add(new Product("cp"+o.optInt("id",i),name,cat,"",iconFor(name),price,o.optInt("recentHighPrice",price),fresh,
+                Product product = new Product("cp"+o.optInt("id",i),name,cat,"",iconFor(name),price,o.optInt("recentHighPrice",price),fresh,
                         o.optBoolean("isAtRecordedLow",false),o.optInt("lowestRecordedPrice",price),o.optString("imageUrl",""),
-                        o.optString("affiliateUrl",o.optString("coupangUrl","")),o.optString("lastPriceCheckedAt",""),h));
+                        o.optString("affiliateUrl",o.optString("coupangUrl","")),o.optString("lastPriceCheckedAt",""),h);
+                product.pageSlug = o.isNull("slug") ? null : o.optString("slug").trim();
+                out.add(product);
             }
             if(out.isEmpty())return -1;
             ALL=Collections.unmodifiableList(out);CATEGORIES=cats.toArray(new String[0]);remote=true;

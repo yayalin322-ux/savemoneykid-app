@@ -1,9 +1,7 @@
 package com.yayalin.savemoneykid;
 
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.content.FileProvider;
 import com.google.android.material.button.MaterialButton;
-import android.content.ClipData;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -16,8 +14,6 @@ import android.text.TextWatcher;
 import android.text.InputFilter;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
-import android.text.StaticLayout;
-import android.text.TextPaint;
 import android.text.Layout;
 import android.widget.CheckBox;
 import android.widget.ArrayAdapter;
@@ -101,13 +97,14 @@ public class MainActivity extends AppCompatActivity {
     private Expense editingDraft;
     private static final String[] TAB_NAMES={"首頁","逛好康","記帳","設定"};
     private static final int[] TAB_ICONS={R.drawable.smk_nav_home,R.drawable.smk_nav_bag,R.drawable.smk_nav_book,R.drawable.smk_nav_tools};
-    private static final String HOME="home", DEALS="deals", LEDGER="ledger", TOOLS="tools", ADD="add", MONTH="month", SEARCH="search", CART="cart", DETAIL="detail", TOPIC="topic", PREF="pref", INTRO="intro", ALERTS="alerts", CONSENT="consent", LEGAL="legal";
+    private static final String HOME="home", DEALS="deals", LEDGER="ledger", TOOLS="tools", ADD="add", MONTH="month", SEARCH="search", CART="cart", DETAIL="detail", TOPIC="topic", OFFER="offer", PREF="pref", INTRO="intro", ALERTS="alerts", CONSENT="consent", LEGAL="legal";
     private static final int PEACH=0xFFFBE4DC;
     private final ArrayList<Screen> stack=new ArrayList<>();
     private Screen screen=new Screen(HOME);
     private EditText activeSearch;
     private EditText preferenceBudgetField;
     private ScrollView renderedScroll;
+    private SiteEvents siteEvents;
     private final LinkedHashMap<String,Integer> cart=new LinkedHashMap<>();
     private final ArrayList<String> recentSearch=new ArrayList<>();
     private static final class Screen {
@@ -115,7 +112,7 @@ public class MainActivity extends AppCompatActivity {
         long draftDate;
         int prefStep, prefCats;
         String prefGoal="", prefBudget="";
-        int cat, sort, scroll, shown;
+        int cat, sort, scroll, shown, offerMonth, offerDay;
         long expenseId;
         boolean lowOnly, focus;
         Screen(String kind){this.kind=kind;}
@@ -317,7 +314,8 @@ public class MainActivity extends AppCompatActivity {
             case SEARCH: barTitle.setText("搜尋商品");panel=buildSearch();break;
             case CART: barTitle.setText("購物車");panel=buildCart();break;
             case DETAIL: barTitle.setText("商品詳情");panel=buildDetail();break;
-            case TOPIC: barTitle.setText(Catalog.TOPICS[screen.cat]);panel=buildTopic();break;
+            case TOPIC: barTitle.setText(Catalog.TOPICS[screen.cat]);panel=screen.cat==2?buildOfferCalendar():buildTopic();break;
+            case OFFER: barTitle.setText("優惠詳情");panel=buildOfferDetail();break;
             case INTRO: case PREF: barTitle.setText(intro?"省錢屁孩日記":"首頁偏好");panel=buildPreference(intro);break;
             default: barTitle.setText("首頁");panel=buildHome();break;
         }
@@ -1669,10 +1667,11 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout checkout=row();checkout.setBaselineAligned(false);
         weight(checkout,action("加入購物車",YELLOW,()->{int n=cart.getOrDefault(product.id,0);if(n>=99){toast("這件商品已達 99 件上限");return;}setCart(product,n+1);toast(live()?"已加入購物車":"已加入範例購物車");}));hspace(checkout,6);
         TextView purchase;
-        if(product.link!=null){purchase=action("購買",YELLOW,()->openLink(product));purchase.setContentDescription("購買，開啟酷澎分潤連結");}
+        if(product.link!=null){purchase=action("前往購買",YELLOW,()->openLink(product));purchase.setContentDescription("前往購買，開啟酷澎");}
         else{purchase=action("購買",CREAM,null);purchase.setEnabled(false);purchase.setTextColor(MUTED);purchase.setContentDescription("購買，範例商品尚未開放");}
-        weight(checkout,purchase);hspace(checkout,6);weight(checkout,action("分享好康",CARD,()->shareChoice(product)));
-        addWithMargin(p,checkout,0,4);addWithMargin(p,caption(product.link!=null?"會開啟酷澎分潤連結，實際價格與庫存以酷澎結帳頁為準。":"尚無實際購買連結，購買按鈕暫不開放。"),0,11);
+        weight(checkout,purchase);
+        if(product.shareUrl()!=null){hspace(checkout,6);weight(checkout,action("分享好康",CARD,()->shareProductLink(product)));}
+        addWithMargin(p,checkout,0,4);addWithMargin(p,caption(product.link!=null?"實際價格與庫存以酷澎結帳頁為準。":"尚無實際購買連結，購買按鈕暫不開放。"),0,11);
         LinearLayout graph=hard(CARD,14);graph.addView(heading(live()?"價格走勢 · 近 30 天":"價格走勢 · 範例",17));TextView order=caption("從舊到新");order.setGravity(Gravity.END);graph.addView(order);
         View plot=new PriceChart(product);graph.addView(plot,new LinearLayout.LayoutParams(-1,dp(105)));graph.addView(caption(live()?"酷澎每小時紀錄的實際價格；資料時間較短時點會比較少。":"這些是範例數字，不代表近 30 天實價或特價。"));addWithMargin(p,graph,0,11);
         addWithMargin(p,targetCard(product),0,11);
@@ -1712,45 +1711,114 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout t=hard(PEACH,14);t.addView(heading(live()?"小計":"範例小計",17));t.addView(label(money(subtotal),29,ACCENT,Typeface.BOLD));addWithMargin(p,t,2,10);
         TextView none=action("商家結帳尚未開放",CREAM,null);none.setEnabled(false);none.setTextColor(MUTED);p.addView(none);return s;
     }
-    private void shareChoice(Catalog.Product p){
-        new AlertDialog.Builder(this).setTitle("分享好康").setItems(new String[]{"分享商品卡圖片","分享商品摘要文字"},(d,w)->shareProduct(p,w==0)).setNegativeButton("取消",null).show();
+    private void shareProductLink(Catalog.Product product) {
+        String link = product.shareUrl();
+        if (link == null) return;
+        Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link);
+        try { startActivity(Intent.createChooser(send, "分享好康")); }
+        catch (android.content.ActivityNotFoundException ignored) { toast("目前無法開啟分享"); }
     }
-    static String publicProductText(Catalog.Product p){
-        if(p.link!=null)return "省錢屁孩日記 · 酷澎好康\n"+p.name+"\n"+p.category+"\n酷澎價 "+money(p.price)+"\n購買連結（分潤）："+p.link+"\n價格以酷澎結帳頁為準。";
-        return "省錢屁孩日記 · 好康示意\n"+p.name+"\n"+p.category+"\n範例價 "+money(p.price)+"\n僅為範例，不能購買。";
+
+    private SiteEvents offers() {
+        if (siteEvents == null) { siteEvents = new SiteEvents(this); siteEvents.load(); }
+        return siteEvents;
     }
-    private void shareProduct(Catalog.Product pr,boolean image){
-        try {
-            Intent send=new Intent(Intent.ACTION_SEND);
-            if(image){
-                File dir=new File(getCacheDir(),"product-cards");if(!dir.isDirectory()&&!dir.mkdirs())throw new java.io.IOException();
-                File[] old=dir.listFiles();long deadline=System.currentTimeMillis()-24L*60*60*1000;
-                if(old!=null)for(File f:old)if(f.lastModified()<deadline)f.delete();
-                File file=File.createTempFile("product-sample-",".png",dir);Bitmap bitmap=productCard(pr);
-                try(FileOutputStream output=new FileOutputStream(file)){if(!bitmap.compress(Bitmap.CompressFormat.PNG,100,output))throw new java.io.IOException();}finally{bitmap.recycle();}
-                Uri uri=FileProvider.getUriForFile(this,getPackageName()+".share",file);
-                send.setType("image/png");send.putExtra(Intent.EXTRA_STREAM,uri);send.setClipData(ClipData.newRawUri("範例商品卡",uri));send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            }else{send.setType("text/plain");send.putExtra(Intent.EXTRA_TEXT,publicProductText(pr));}
-            startActivity(Intent.createChooser(send,"分享好康"));
-        }catch(Exception e){toast("目前無法開啟分享，請再試一次");}
+    private void refreshOffers(boolean force) {
+        offers().refresh(force, () -> {
+            if (!isFinishing() && !isDestroyed() && TOPIC.equals(screen.kind) && screen.cat == 2) renderHere();
+        });
     }
-    private Bitmap productCard(Catalog.Product pr){
-        Bitmap bmp=Bitmap.createBitmap(1000,680,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(bmp);c.drawColor(BG);Paint b=new Paint(Paint.ANTI_ALIAS_FLAG);b.setColor(INK);c.drawRoundRect(51,59,961,635,31,31,b);b.setColor(CARD);c.drawRoundRect(39,44,949,619,31,31,b);
-        b.setStyle(Paint.Style.STROKE);b.setStrokeWidth(4);b.setColor(INK);c.drawRoundRect(39,44,949,619,31,31,b);b.setStyle(Paint.Style.FILL);
-        b.setColor(YELLOW);c.drawRoundRect(83,86,347,145,17,17,b);
-        drawCardText(c,pr.link!=null?"好康分享 · 酷澎":"好康分享 · 範例",105,94,720,32,INK,true,1);
-        Drawable d=getDrawable(pr.icon);if(d!=null){d.setBounds(790,91,889,190);d.draw(c);}
-        drawCardText(c,pr.name,84,204,816,49,INK,true,2);
-        drawCardText(c,pr.category,84,338,816,30,MUTED,false,1);
-        drawCardText(c,money(pr.price)+(pr.link!=null?" 酷澎價":" 範例價"),84,394,816,56,ACCENT,true,1);
-        b.setColor(BORDER);c.drawRect(84,491,898,493,b);
-        drawCardText(c,pr.link!=null?"省錢屁孩日記 · 價格以酷澎結帳頁為準":"省錢屁孩日記 · 僅供示意，不可購買",84,526,816,30,MUTED,false,2);
-        return bmp;
+    private View buildOfferCalendar() {
+        ScrollView scroll=page(); LinearLayout column=column(scroll); SiteEvents store=offers();
+        android.view.ViewGroup.LayoutParams full = new LinearLayout.LayoutParams(-1,-2);
+        // Week starts on Sunday, like the iOS view. Event dates are Taiwanese calendar dates.
+        java.time.LocalDate today = java.time.LocalDate.now(SiteEvents.TAIPEI);
+        java.time.YearMonth month = java.time.YearMonth.from(today).plusMonths(screen.offerMonth);
+        LinearLayout header=row(); header.setGravity(Gravity.CENTER_VERTICAL);
+        View backward=action("‹",CARD,()->{screen.offerMonth--;screen.offerDay=0;renderHere();});
+        backward.setContentDescription("上個月"); header.addView(backward,new LinearLayout.LayoutParams(dp(48),dp(44)));
+        TextView heading=heading(month.getYear()+"年"+month.getMonthValue()+"月",18);
+        heading.setGravity(Gravity.CENTER);weight(header,heading);
+        View forward=action("›",CARD,()->{screen.offerMonth++;screen.offerDay=0;renderHere();});
+        forward.setContentDescription("下個月"); header.addView(forward,new LinearLayout.LayoutParams(dp(48),dp(44)));
+        column.addView(header,full);
+        if (!store.failed()) refreshOffers(false);
+        if (store.fetching() && !store.ready()) addWithMargin(column,caption("正在同步網站的優惠檔期…"),9,7);
+        if (store.failed()) {
+            addWithMargin(column,caption(store.ready()?"無法更新，顯示上次同步的優惠。":"連不上優惠資料。"),9,6);
+            addWithMargin(column,action("重試",CARD,()->{refreshOffers(true);renderHere();}),0,7);
+        }
+        int[] counts = new int[32];
+        for (SiteEvents.Offer offer:store.offers()) if (offer.date!=null && java.time.YearMonth.from(offer.date).equals(month)) counts[offer.date.getDayOfMonth()]++;
+        LinearLayout days=row();
+        for (String day: new String[]{"日","一","二","三","四","五","六"}) {
+            TextView title=caption(day);title.setGravity(Gravity.CENTER);weight(days,title);
+        }
+        addWithMargin(column,days,11,5);
+        int start=month.atDay(1).getDayOfWeek().getValue()%7;
+        for (int index=0; index<start+month.lengthOfMonth(); index+=7) {
+            LinearLayout week=row();
+            for(int c=0;c<7;c++) {
+                int date=index+c-start+1;
+                if(date<1||date>month.lengthOfMonth()){week.addView(new View(this),new LinearLayout.LayoutParams(0,dp(44),1));continue;}
+                int count=counts[date];
+                int fill=screen.offerDay==date?YELLOW:count==0?BG:count==1?PEACH:count<=3?0xFFF0B6AC:0xFFE49A8E;
+                TextView cell=label(String.valueOf(date),14,INK,Typeface.NORMAL);
+                cell.setGravity(Gravity.CENTER);cell.setBackground(shape(fill,0,8));
+                cell.setContentDescription(count==0?date+" 日":date+" 日，有 "+count+" 個優惠活動");
+                cell.setSelected(screen.offerDay==date);cell.setOnClickListener(v->{screen.offerDay=date;renderHere();});
+                LinearLayout.LayoutParams position=new LinearLayout.LayoutParams(0,dp(44),1);
+                position.setMargins(dp(1),dp(1),dp(1),dp(1));week.addView(cell,position);
+            }
+            column.addView(week);
+        }
+        addWithMargin(column,caption("底色越深表示當天優惠越多。日期是網站的活動標示，不一定是結束日。"),10,12);
+        if (screen.offerDay>0) {
+            int day=screen.offerDay;
+            addWithMargin(column,heading(day+" 日的優惠",17),0,8);
+            if (!store.ready()) addWithMargin(column,caption("尚未取得網站優惠，請稍後再試。"),0,8);
+            else if(counts[day]==0) addWithMargin(column,caption("這天沒有優惠活動。"),0,8);
+            else for(SiteEvents.Offer offer:store.offers()) if(month.atDay(day).equals(offer.date)) offerRow(column,offer);
+        } else addWithMargin(column,caption("點一個日期看當天的優惠。"),0,10);
+        int upcoming=0;
+        for (SiteEvents.Offer offer:store.offers()) {
+            if (offer.date != null && offer.date.isBefore(today)) continue;
+            if (upcoming==0) addWithMargin(column,heading("近期檔期",17),4,8);
+            offerRow(column,offer); if (++upcoming==8) break;
+        }
+        if (store.ready() && store.offers().isEmpty()) addWithMargin(column,caption("網站目前還沒有公布優惠檔期。"),0,10);
+        return scroll;
     }
-    private void drawCardText(Canvas c,String text,int x,int y,int width,int size,int color,boolean bold,int lines){
-        TextPaint tp=new TextPaint(Paint.ANTI_ALIAS_FLAG);tp.setColor(color);tp.setTextSize(size);tp.setTypeface(Typeface.create("sans-serif",bold?Typeface.BOLD:Typeface.NORMAL));
-        StaticLayout l=StaticLayout.Builder.obtain(text,0,text.length(),tp,width).setMaxLines(lines).setEllipsize(android.text.TextUtils.TruncateAt.END).setAlignment(Layout.Alignment.ALIGN_NORMAL).build();
-        c.save();c.translate(x,y);l.draw(c);c.restore();
+    private void offerRow(LinearLayout column, SiteEvents.Offer offer) {
+        LinearLayout card=hard(CARD,12);
+        card.addView(label(offer.badge,12,ACCENT,Typeface.BOLD));
+        TextView title=heading(offer.title,15);title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        addWithMargin(card,title,3,3);
+        if (!offer.label.isEmpty()) card.addView(caption(offer.label));
+        card.setMinimumHeight(dp(52));card.setOnClickListener(v->{Screen next=new Screen(OFFER);next.id=offer.id;open(next);});
+        addWithMargin(column,card,0,9);
+    }
+    private View buildOfferDetail() {
+        ScrollView scroll=page();LinearLayout column=column(scroll);SiteEvents.Offer offer=offers().find(screen.id);
+        if (offer==null) { addWithMargin(column,caption("目前讀不到這則優惠。請回到日曆重新同步。"),8,10);return scroll; }
+        addWithMargin(column,label(offer.badge,13,ACCENT,Typeface.BOLD),0,8);
+        addWithMargin(column,heading(offer.title,24),0,9);
+        if (!offer.label.isEmpty()) addWithMargin(column,caption(offer.label),0,8);
+        if (!offer.summary.isEmpty() && !offer.summary.equals(offer.title)) addWithMargin(column,banner(offer.summary),0,11);
+        // Public HTML is shown as text only: no WebView, remote scripts, images or clickable injected spans.
+        String raw=android.text.Html.fromHtml(offer.content.replace("\n","<br>"),android.text.Html.FROM_HTML_MODE_LEGACY).toString();
+        StringBuilder body=new StringBuilder();
+        for(String part:raw.split("\\R")) {
+            String line=part.trim(); if(line.isEmpty()||line.startsWith("來源"))continue;
+            if(body.length()>0)body.append('\n');body.append(line);
+        }
+        if(body.length()>0){LinearLayout card=hard(CARD,14);card.addView(caption(body.toString()));addWithMargin(column,card,0,12);}
+        String link=offer.sourceFrom(raw);
+        if(link!=null) addWithMargin(column,action("查看原始公告",YELLOW,()->{
+            try { startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(link))); }
+            catch(android.content.ActivityNotFoundException ignored){toast("目前無法開啟來源網頁");}
+        }),0,9);
+        return scroll;
     }
     private View buildTopic(){
         ScrollView s=page();LinearLayout p=column(s);int type=screen.cat;
@@ -1782,8 +1850,8 @@ public class MainActivity extends AppCompatActivity {
         if(preferenceBudgetField!=null)screen.prefBudget=preferenceBudgetField.getText().toString();
         ArrayList<Bundle> encoded=new ArrayList<>();for(Screen v:stack)encoded.add(pack(v));encoded.add(pack(screen));out.putParcelableArrayList("routes",encoded);out.putInt("tab",currentTab);out.putBoolean("defer",widgetDeferredOnboarding);out.putLong("month",overviewMonth.getTimeInMillis());
     }
-    private Bundle pack(Screen s){Bundle b=new Bundle();b.putString("kind",s.kind);b.putString("id",s.id);b.putString("query",s.query);b.putInt("cat",s.cat);b.putInt("sort",s.sort);b.putInt("scroll",s.scroll);b.putInt("shown",s.shown);b.putLong("expense",s.expenseId);b.putBoolean("low",s.lowOnly);b.putString("draftA",s.draftAmount);b.putString("draftN",s.draftNote);b.putString("draftC",s.draftCategory);b.putLong("draftD",s.draftDate);b.putInt("prefStep",s.prefStep);b.putInt("prefCats",s.prefCats);b.putString("prefGoal",s.prefGoal);b.putString("prefBudget",s.prefBudget);return b;}
-    private Screen unpack(Bundle b){Screen s=new Screen(b.getString("kind",HOME));s.id=b.getString("id","");s.query=b.getString("query","");s.cat=b.getInt("cat");s.sort=b.getInt("sort");s.scroll=b.getInt("scroll");s.shown=b.getInt("shown");s.expenseId=b.getLong("expense");s.lowOnly=b.getBoolean("low");s.draftAmount=b.getString("draftA");s.draftNote=b.getString("draftN");s.draftCategory=b.getString("draftC");s.draftDate=b.getLong("draftD");s.prefStep=b.getInt("prefStep");s.prefCats=b.getInt("prefCats");s.prefGoal=b.getString("prefGoal","");s.prefBudget=b.getString("prefBudget","");return s;}
+    private Bundle pack(Screen s){Bundle b=new Bundle();b.putString("kind",s.kind);b.putString("id",s.id);b.putString("query",s.query);b.putInt("cat",s.cat);b.putInt("sort",s.sort);b.putInt("scroll",s.scroll);b.putInt("shown",s.shown);b.putInt("offerMonth",s.offerMonth);b.putInt("offerDay",s.offerDay);b.putLong("expense",s.expenseId);b.putBoolean("low",s.lowOnly);b.putString("draftA",s.draftAmount);b.putString("draftN",s.draftNote);b.putString("draftC",s.draftCategory);b.putLong("draftD",s.draftDate);b.putInt("prefStep",s.prefStep);b.putInt("prefCats",s.prefCats);b.putString("prefGoal",s.prefGoal);b.putString("prefBudget",s.prefBudget);return b;}
+    private Screen unpack(Bundle b){Screen s=new Screen(b.getString("kind",HOME));s.id=b.getString("id","");s.query=b.getString("query","");s.cat=b.getInt("cat");s.sort=b.getInt("sort");s.scroll=b.getInt("scroll");s.shown=b.getInt("shown");s.offerMonth=b.getInt("offerMonth");s.offerDay=b.getInt("offerDay");s.expenseId=b.getLong("expense");s.lowOnly=b.getBoolean("low");s.draftAmount=b.getString("draftA");s.draftNote=b.getString("draftN");s.draftCategory=b.getString("draftC");s.draftDate=b.getLong("draftD");s.prefStep=b.getInt("prefStep");s.prefCats=b.getInt("prefCats");s.prefGoal=b.getString("prefGoal","");s.prefBudget=b.getString("prefBudget","");return s;}
     @SuppressWarnings("deprecation") private void restoreUi(Bundle state){
         currentTab=state.getInt("tab",0);widgetDeferredOnboarding=state.getBoolean("defer");overviewMonth.setTimeInMillis(state.getLong("month",System.currentTimeMillis()));
         ArrayList<Bundle> a=state.getParcelableArrayList("routes");if(a!=null&&!a.isEmpty()){for(int i=0;i<a.size()-1;i++)stack.add(unpack(a.get(i)));screen=unpack(a.get(a.size()-1));}
