@@ -191,6 +191,35 @@ public class PreviewTest {
         clickUp(chip);assertEquals(1,new ExpenseStore(a.getFilesDir()).all().size());
         assertNotNull(text(a,"已存 NT$68 · 午餐"));
     }
+    public static class FeedbackPreviewActivity extends MainActivity {
+        final java.util.concurrent.atomic.AtomicInteger calls=new java.util.concurrent.atomic.AtomicInteger();
+        @Override FeedbackRepository createFeedbackRepository(){
+            return new FeedbackRepository(new FeedbackRepositoryTest.Memory(),(method,path,raw,bearer,key)->{
+                calls.incrementAndGet();
+                if("POST".equals(method))return FeedbackRepositoryTest.fixture(201,"{\"id\":\"fixture_report\",\"receiptToken\":\"synthetic-receipt\"}");
+                return FeedbackRepositoryTest.fixture(200,"{\"id\":\"fixture_report\",\"replies\":[{\"content\":\"已收到測試回報\"}]}");
+            });
+        }
+    }
+    private static void flushUiUntil(java.util.function.BooleanSupplier predicate)throws Exception{
+        long deadline=System.nanoTime()+3_000_000_000L;
+        while(!predicate.getAsBoolean()&&System.nanoTime()<deadline){shadowOf(Looper.getMainLooper()).idle();Thread.sleep(10);}
+        assertTrue(predicate.getAsBoolean());
+    }
+    @Test public void feedbackOnlySendsAfterReviewAndCanReadItsOwnReply()throws Exception{
+        org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("preview_local",0).edit().putInt("legal_version",2).commit();
+        FeedbackPreviewActivity a=Robolectric.buildActivity(FeedbackPreviewActivity.class).setup().get();skip(a);a.showTab(3);
+        click(a,"幫助與關於");click(a,"問題回報");
+        flushUiUntil(()->exactDesc(a,"問題描述")!=null);
+        EditText editor=(EditText)exactDesc(a,"問題描述");editor.setText("這是測試回報，不包含任何帳目。");
+        snap(a,"parity-feedback-form");click(a,"預覽並送出");assertEquals(0,a.calls.get());
+        android.app.AlertDialog confirm=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();assertTrue(confirm.isShowing());
+        shadowOf(Looper.getMainLooper()).idle();
+        Bitmap proof=VisualRenderTest.render(confirm.getWindow().getDecorView(),700,850);VisualRenderTest.savePng(proof,"preview-parity-feedback-confirm.png");proof.recycle();
+        confirm.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();
+        flushUiUntil(()->text(a,"回報已送出。可在下方查看回覆。")!=null);assertEquals(1,a.calls.get());
+        click(a,"查看回覆");flushUiUntil(()->text(a,"已收到測試回報")!=null);assertEquals(2,a.calls.get());
+    }
     public static class ReceiptPreviewActivity extends MainActivity {
         ReceiptLiveCamera.Listener result;int closes;
         @Override Runnable startReceiptPreview(android.view.TextureView preview,ReceiptLiveCamera.Listener listener){

@@ -88,6 +88,8 @@ public class MainActivity extends AppCompatActivity {
     private ExpenseStore store;
     private PriceWatches priceWatches;
     private ReviewFootprints footprints;
+    private FeedbackRepository feedback;
+    private static final java.util.concurrent.Executor FEEDBACK_IO=java.util.concurrent.Executors.newSingleThreadExecutor();
     private static final LocalAppLock.Session LOCK_SESSION=new LocalAppLock.Session();
     private static final java.util.concurrent.Executor PIN_IO=java.util.concurrent.Executors.newSingleThreadExecutor();
     private static final int DEVICE_AUTH=1021;
@@ -116,7 +118,7 @@ public class MainActivity extends AppCompatActivity {
     private Expense editingDraft;
     private static final String[] TAB_NAMES={"首頁","逛好康","記帳","設定"};
     private static final int[] TAB_ICONS={R.drawable.smk_nav_home,R.drawable.smk_nav_bag,R.drawable.smk_nav_book,R.drawable.smk_nav_tools};
-    private static final String HOME="home", DEALS="deals", LEDGER="ledger", TOOLS="tools", ADD="add", MONTH="month", SEARCH="search", CART="cart", DETAIL="detail", TOPIC="topic", OFFER="offer", PREF="pref", INTRO="intro", ALERTS="alerts", CONSENT="consent", LEGAL="legal", RECEIPT="receipt", REVIEW="review", SETTING="setting", FAQ="faq", TOUR="tour";
+    private static final String HOME="home", DEALS="deals", LEDGER="ledger", TOOLS="tools", ADD="add", MONTH="month", SEARCH="search", CART="cart", DETAIL="detail", TOPIC="topic", OFFER="offer", PREF="pref", INTRO="intro", ALERTS="alerts", CONSENT="consent", LEGAL="legal", RECEIPT="receipt", REVIEW="review", SETTING="setting", FAQ="faq", TOUR="tour", FEEDBACK="feedback";
     private AppAppearance.Colors palette;
     private final ArrayList<Screen> stack=new ArrayList<>();
     private Screen screen=new Screen(HOME);
@@ -143,6 +145,11 @@ public class MainActivity extends AppCompatActivity {
         boolean lowOnly, focus, receiptBusy, receiptByItems, draftPreciseTime;
         ReceiptQr receipt;
         String receiptMessage;
+        FeedbackRepository.State feedbackState;
+        String reportText="",reportNotice;
+        int reportCategory;
+        boolean reportBusy,reportLoaded;
+        final java.util.Map<String,String> reportReplies=new java.util.HashMap<>();
         Screen(String kind){this.kind=kind;}
     }
     private int currentTab = 0;
@@ -190,6 +197,7 @@ public class MainActivity extends AppCompatActivity {
         store = new ExpenseStore(getFilesDir());
         priceWatches=new PriceWatches(this);
         footprints=new ReviewFootprints(this);
+        feedback=createFeedbackRepository();
         Context app=getApplicationContext();REVIEW_EXPORTS.execute(()->ReviewExport.cleanup(app));
         Sync.loadCache(this);
         restoreLocal();
@@ -373,6 +381,7 @@ public class MainActivity extends AppCompatActivity {
             case TOOLS: barTitle.setText("設定");panel=buildSettingsHome();break;
             case SETTING: barTitle.setText(screen.area.label);panel=buildSetting();break;
             case FAQ: barTitle.setText("常見問題");panel=buildFaq();break;
+            case FEEDBACK: barTitle.setText("問題回報");panel=buildFeedback();break;
             case CONSENT: barTitle.setText("開始之前");panel=buildConsent();break;
             case LEGAL: barTitle.setText("terms".equals(screen.legal)?"服務條款":"隱私權政策");panel=buildLegal();break;
             case ALERTS: barTitle.setText("到價提醒");panel=buildAlerts();break;
@@ -1027,6 +1036,7 @@ public class MainActivity extends AppCompatActivity {
                     if(ok){onRemoteUpdated();if(SETTING.equals(screen.kind)&&screen.area==SettingsArea.DATA)renderHere();}
                 })),0,5);break;
             case SUPPORT:
+                addWithMargin(card,action("問題回報",palette.card,()->{Screen next=new Screen(FEEDBACK);open(next);loadReports(next);}),0,6);
                 addWithMargin(card,action("常見問題",palette.card,()->open(new Screen(FAQ))),0,6);
                 LinearLayout about=row();ImageView pig=new ImageView(this);pig.setImageResource(R.drawable.smk_piggy_badge);
                 pig.setContentDescription("存錢小豬吉祥物");about.addView(pig,new LinearLayout.LayoutParams(dp(54),dp(54)));hspace(about,10);
@@ -1087,6 +1097,152 @@ public class MainActivity extends AppCompatActivity {
             {"手機載具小工具安全嗎？","只有手動開啟才會在桌面顯示。看得到主畫面的人也看得到條碼。"}};
         for(String[] entry:items){LinearLayout card=hard(palette.card,12);card.addView(heading(entry[0],15));addWithMargin(card,caption(entry[1]),5,1);addWithMargin(body,card,0,9);}
         return scroll;
+    }
+
+    FeedbackRepository createFeedbackRepository(){
+        return new FeedbackRepository(new EncryptedJsonVault(getApplicationContext(),"feedback-v1"),MemberTransport::send);
+    }
+    private void loadReports(Screen route){
+        if(route.reportBusy)return;
+        route.reportBusy=true;route.reportNotice=null;
+        FEEDBACK_IO.execute(()->{
+            FeedbackRepository.State state=null;try{state=feedback.state();}catch(Exception ignored){}
+            FeedbackRepository.State result=state;
+            runOnUiThread(()->{
+                route.reportBusy=false;route.reportLoaded=true;route.feedbackState=result;
+                if(result==null)route.reportNotice="目前讀不到這支手機上的回報紀錄。沒有送出任何資料。";
+                redrawFeedback(route);
+            });
+        });
+    }
+    private void redrawFeedback(Screen route){if(screen==route&&!isFinishing()&&!isDestroyed())renderHere();}
+    private View buildFeedback(){
+        Screen route=screen;ScrollView scroll=page();LinearLayout body=column(scroll);
+        addWithMargin(body,caption("匿名回報。只會送出你確認的描述、分類、App 版本、平台和送出時間。不會附上記帳、發票、載具或帳號資料。"),0,10);
+        if(route.reportNotice!=null)addWithMargin(body,banner(route.reportNotice),0,9);
+        if(!route.reportLoaded){addWithMargin(body,caption("正在讀取這支手機上的回報紀錄…"),0,8);body.post(()->{if(screen==route&&!route.reportLoaded&&!route.reportBusy)loadReports(route);});return scroll;}
+        FeedbackRepository.State state=route.feedbackState;
+        if(state==null){addWithMargin(body,action("再讀一次",palette.card,()->loadReports(route)),0,6);return scroll;}
+        if(state.pending!=null){
+            FeedbackRepository.Draft pending=state.pending;LinearLayout card=hard(palette.card,14);
+            addWithMargin(card,heading("這筆回報的結果還沒確認",17),0,5);
+            addWithMargin(card,caption("可重試相同內容，不會另建一筆。如放棄重試，先前若已送達，網站仍會保留。"),0,7);
+            addWithMargin(card,caption(FeedbackRepository.CATEGORIES[pending.category]+" · "+pending.created.substring(0,Math.min(10,pending.created.length()))),0,6);
+            TextView retry=action("重新預覽並重試",palette.yellow,()->confirmFeedback(route,pending));retry.setEnabled(!route.reportBusy);addWithMargin(card,retry,0,6);
+            TextView abandon=action("放棄這筆的重試",palette.card,()->new AlertDialog.Builder(this).setTitle("放棄這筆的重試？")
+                .setMessage("只會移除這支手機上的待確認內容。不會從網站刪除已送達的回報。")
+                .setNegativeButton("取消",null).setPositiveButton("放棄重試",(d,b)->updateFeedbackLocal(route,()->feedback.dropPending(pending))).show());
+            abandon.setEnabled(!route.reportBusy);addWithMargin(card,abandon,0,4);addWithMargin(body,card,0,12);
+        }else{
+            LinearLayout card=hard(palette.card,14);
+            addWithMargin(card,heading("哪一類問題？",17),0,5);
+            Spinner category=spinner(FeedbackRepository.CATEGORIES,route.reportCategory);category.setContentDescription("問題分類");card.addView(category);
+            category.setEnabled(!route.reportBusy);
+            category.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+                public void onNothingSelected(android.widget.AdapterView<?> view){}
+                public void onItemSelected(android.widget.AdapterView<?> v,View child,int position,long id){route.reportCategory=position;}
+            });
+            addWithMargin(card,heading("描述一下",17),8,5);
+            EditText description=new EditText(this);description.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+            description.setMinLines(5);description.setMaxLines(8);description.setGravity(Gravity.TOP|Gravity.START);
+            description.setTextColor(palette.ink);description.setHintTextColor(palette.muted);description.setHint("發生了什麼？至少五個字");
+            description.setContentDescription("問題描述");description.setText(route.reportText);description.setSaveEnabled(false);
+            description.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);description.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+            description.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4000)});description.setEnabled(!route.reportBusy);
+            description.setBackground(shape(palette.cream,palette.border,11));description.setPadding(dp(11),dp(10),dp(11),dp(10));
+            addWithMargin(card,description,0,6);
+            addWithMargin(card,caption("不要填入密碼、驗證碼、發票或其他敏感資料。送出前會先顯示完整內容。"),0,8);
+            TextView preview=action("預覽並送出",palette.yellow,()->{
+                try{confirmFeedback(route,FeedbackRepository.Draft.make(description.getText().toString(),BuildConfig.VERSION_NAME,category.getSelectedItemPosition(),java.time.Instant.now()));}
+                catch(IllegalArgumentException problem){description.setError("請填 5 到 2,000 個字");}
+            });preview.setEnabled(!route.reportBusy);addWithMargin(card,preview,0,5);
+            description.addTextChangedListener(new TextWatcher(){
+                public void beforeTextChanged(CharSequence text,int start,int count,int after){}
+                public void onTextChanged(CharSequence text,int start,int before,int count){route.reportText=text.toString();}
+                public void afterTextChanged(Editable edited){}
+            });
+            addWithMargin(body,card,0,11);
+        }
+        if(route.reportBusy)addWithMargin(body,caption("處理中…"),0,7);
+        addWithMargin(body,heading("我的回報",18),4,7);
+        if(state.history.isEmpty())addWithMargin(body,caption("這支手機還沒有已確認送出的回報。"),0,10);
+        for(FeedbackRepository.Report report:state.history){
+            LinearLayout card=hard(palette.card,13);LinearLayout header=row();weight(header,heading(report.category,15));
+            header.addView(caption(report.date.substring(0,Math.min(10,report.date.length()))));card.addView(header);
+            TextView excerpt=caption(report.preview);excerpt.setMaxLines(2);excerpt.setEllipsize(android.text.TextUtils.TruncateAt.END);addWithMargin(card,excerpt,5,5);
+            if(route.reportReplies.containsKey(report.id)){
+                String text=route.reportReplies.get(report.id);
+                addWithMargin(card,banner(text.isEmpty()?"還沒有回覆，處理中。":text),0,5);
+            }
+            LinearLayout controls=row();TextView get=action(route.reportReplies.containsKey(report.id)?"更新回覆":"查看回覆",palette.card,()->loadReply(route,report));
+            get.setEnabled(!route.reportBusy);weight(controls,get);hspace(controls,7);
+            TextView remove=action("移除本機紀錄",palette.card,()->new AlertDialog.Builder(this).setTitle("移除本機回報紀錄？")
+                .setMessage("不會刪除網站上的回報。移除後，這支手機不能再查看這筆回覆。")
+                .setNegativeButton("取消",null).setPositiveButton("移除",(d,b)->updateFeedbackLocal(route,()->feedback.removeLocal(report))).show());
+            remove.setEnabled(!route.reportBusy);weight(controls,remove);addWithMargin(card,controls,0,5);
+            addWithMargin(body,card,0,9);
+        }
+        return scroll;
+    }
+    private void confirmFeedback(Screen route,FeedbackRepository.Draft draft){
+        if(route.reportBusy||screen!=route)return;
+        hideKeyboard();
+        String date=draft.created;
+        try{date=taipeiDate(java.time.Instant.parse(draft.created).toEpochMilli(),"yyyy/MM/dd HH:mm:ss")+"（台灣時間）";}catch(java.time.DateTimeException ignored){}
+        String contents="送往：省錢屁孩日記網站（savemoneykid.yayalin.com）\n"
+            +"分類："+FeedbackRepository.CATEGORIES[draft.category]+"\n"
+            +"版本："+draft.version+" · Android\n"
+            +"記錄時間："+date+"\n\n"+draft.content;
+        AlertDialog confirmation=new AlertDialog.Builder(this).setTitle("確認匿名送出回報").setMessage(contents).setNegativeButton("返回",null)
+            .setPositiveButton("送出回報",(dialog,id)->sendFeedback(route,draft)).create();
+        confirmation.show();
+        if(appLock.enabled()&&confirmation.getWindow()!=null)confirmation.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+    }
+    private void sendFeedback(Screen route,FeedbackRepository.Draft draft){
+        if(route.reportBusy||screen!=route||LOCK_SESSION.locked(appLock.enabled()))return;
+        route.reportBusy=true;route.reportNotice=null;redrawFeedback(route);
+        FEEDBACK_IO.execute(()->{
+            FeedbackRepository.State state=null;boolean sent=false;String problem=null;
+            try{state=feedback.send(draft);sent=true;}catch(Exception fail){
+                int status=fail instanceof FeedbackRepository.Failure?((FeedbackRepository.Failure)fail).status:0;
+                if(status==404||status==501||status==503)problem="網站目前無法接收回報，這筆尚未確認送達。";
+                else if(status==429)problem="網站暫時限制回報次數，請稍後再試。";
+                else if(status==507)problem="本機回報紀錄已滿。可移除不再需要的本機紀錄後再試。";
+                else problem="沒有拿到送出的確認。重試會沿用同一筆回報。";
+                try{state=feedback.state();}catch(Exception ignored){}
+            }
+            FeedbackRepository.State latest=state;boolean verified=sent;String message=problem;
+            runOnUiThread(()->{
+                route.reportBusy=false;route.feedbackState=latest;
+                route.reportNotice=verified?"回報已送出。可在下方查看回覆。":message;
+                if(verified)route.reportText="";
+                redrawFeedback(route);
+            });
+        });
+    }
+    private interface LocalFeedbackChange{FeedbackRepository.State run()throws Exception;}
+    private void updateFeedbackLocal(Screen route,LocalFeedbackChange change){
+        if(route.reportBusy||screen!=route||LOCK_SESSION.locked(appLock.enabled()))return;
+        route.reportBusy=true;redrawFeedback(route);
+        FEEDBACK_IO.execute(()->{
+            FeedbackRepository.State result=null;try{result=change.run();}catch(Exception ignored){}
+            FeedbackRepository.State state=result;
+            runOnUiThread(()->{route.reportBusy=false;if(state!=null){route.feedbackState=state;route.reportNotice=null;}
+                else route.reportNotice="沒有儲存這個變更，原本的回報記錄仍保留。";redrawFeedback(route);});
+        });
+    }
+    private void loadReply(Screen route,FeedbackRepository.Report report){
+        if(route.reportBusy||screen!=route||LOCK_SESSION.locked(appLock.enabled()))return;
+        route.reportBusy=true;redrawFeedback(route);
+        FEEDBACK_IO.execute(()->{
+            String reply=null;try{reply=feedback.reply(report);}catch(Exception ignored){}
+            String text=reply;
+            runOnUiThread(()->{
+                route.reportBusy=false;if(text==null)route.reportNotice="目前讀不到這筆回覆，請稍後再試。";
+                else{route.reportReplies.put(report.id,text);route.reportNotice=null;}
+                redrawFeedback(route);
+            });
+        });
     }
 
     // ---------- 條碼卡（套用主題與背景圖；條碼區固定白底黑條） ----------
