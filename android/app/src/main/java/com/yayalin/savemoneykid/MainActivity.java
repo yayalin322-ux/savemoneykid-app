@@ -106,6 +106,8 @@ public class MainActivity extends AppCompatActivity {
     private EditText preferenceBudgetField;
     private ScrollView renderedScroll;
     private SiteEvents siteEvents;
+    private android.app.Dialog receiptScanner;
+    private Screen receiptPermissionOwner;
     private final LinkedHashMap<String,Integer> cart=new LinkedHashMap<>();
     private final ArrayList<String> recentSearch=new ArrayList<>();
     private static final class Screen {
@@ -137,7 +139,7 @@ public class MainActivity extends AppCompatActivity {
     private static final int REQ_EXPORT_THEME = 1002;
     private static final int REQ_IMPORT_THEME = 1003;
     private static final int REQ_WIDGET_PHOTO = 1004;
-    private static final int REQ_RECEIPT_PHOTO = 1005, REQ_RECEIPT_CAMERA=1006;
+    private static final int REQ_RECEIPT_PHOTO=1005, RECEIPT_CAMERA_PERMISSION=1006;
     private static final java.util.concurrent.Executor RECEIPT_QUEUE=java.util.concurrent.Executors.newSingleThreadExecutor();
     private static final java.util.concurrent.Executor WIDGET_IMAGE_QUEUE=java.util.concurrent.Executors.newSingleThreadExecutor();
 
@@ -1292,18 +1294,10 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if(requestCode==REQ_RECEIPT_CAMERA){
-            File photo=receiptCaptureFile();
-            Uri uri=receiptCameraUri(photo);
-            revokeUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-            if(resultCode==RESULT_OK&&RECEIPT.equals(screen.kind)&&photo.isFile()) scanReceipt(uri,photo);
-            else photo.delete();
-            return;
-        }
         if (resultCode != RESULT_OK || data == null) return;
         Uri uri = data.getData();
         if (uri == null) return;
-        if(requestCode==REQ_RECEIPT_PHOTO){if(RECEIPT.equals(screen.kind))scanReceipt(uri,null);return;}
+        if(requestCode==REQ_RECEIPT_PHOTO){if(RECEIPT.equals(screen.kind))scanReceipt(uri);return;}
         if(requestCode==REQ_WIDGET_PHOTO){
             android.content.Context app=getApplicationContext();
             WIDGET_IMAGE_QUEUE.execute(()->{
@@ -1676,33 +1670,75 @@ public class MainActivity extends AppCompatActivity {
         screen.quickSaved="已存 "+money(amount)+" · "+category+(subcategory==null?"":" · "+subcategory);
         renderHere();
     }
-    private File receiptCaptureFile(){return new File(new File(getCacheDir(),"receipt-camera"),"pending.jpg");}
-    private Uri receiptCameraUri(File photo){return androidx.core.content.FileProvider.getUriForFile(this,getPackageName()+".share",photo);}
     private void launchReceiptCamera(){
-        File photo=receiptCaptureFile();File dir=photo.getParentFile();
-        if((!dir.isDirectory()&&!dir.mkdirs())||(photo.exists()&&!photo.delete())){
-            screen.receiptMessage="相機暫時無法使用，可以改選相簿。";renderHere();return;
+        if(receiptScanner!=null||!RECEIPT.equals(screen.kind)||screen.receiptBusy)return;
+        if(checkSelfPermission(android.Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){
+            receiptPermissionOwner=screen;
+            requestPermissions(new String[]{android.Manifest.permission.CAMERA},RECEIPT_CAMERA_PERMISSION);return;
         }
-        Uri uri=receiptCameraUri(photo);
-        Intent camera=new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).putExtra(android.provider.MediaStore.EXTRA_OUTPUT,uri);
-        camera.setClipData(android.content.ClipData.newRawUri("紙本發票",uri));
-        camera.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-        try{startActivityForResult(camera,REQ_RECEIPT_CAMERA);}catch(android.content.ActivityNotFoundException|SecurityException ignored){
-            photo.delete();screen.receiptMessage="相機暫時無法使用，可以改選相簿。";renderHere();
-        }
+        showReceiptScanner();
+    }
+    private void showReceiptScanner(){
+        if(receiptScanner!=null||!RECEIPT.equals(screen.kind)||screen.receiptBusy||isFinishing()||isDestroyed())return;
+        Screen owner=screen;
+        android.app.Dialog dialog=new android.app.Dialog(this);
+        receiptScanner=dialog;
+        LinearLayout layout=vertical();layout.setBackgroundColor(BG);layout.setPadding(dp(16),dp(14),dp(16),dp(16));
+        LinearLayout header=row();LinearLayout titles=vertical();titles.addView(heading("掃描紙本發票",22));titles.addView(caption("左右兩個 QR Code 一起入鏡"));weight(header,titles);
+        TextView cross=action("×",PEACH,dialog::dismiss);cross.setContentDescription("取消掃描");header.addView(cross,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        addWithMargin(layout,header,0,12);
+        FrameLayout camera=new FrameLayout(this);camera.setBackground(shape(0xFF181611,INK,15));camera.setClipToOutline(true);
+        android.view.TextureView texture=new android.view.TextureView(this);
+        texture.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        camera.addView(texture,new FrameLayout.LayoutParams(-1,-1));
+        View guide=new View(this){
+            final Paint line=new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(Canvas canvas){
+                float w=getWidth()-2*dp(22),h=w/2f;if(w<=0||h>getHeight())return;
+                float top=(getHeight()-h)/2f;
+                line.setColor(YELLOW);line.setStyle(Paint.Style.STROKE);line.setStrokeWidth(dp(2));
+                line.setPathEffect(new android.graphics.DashPathEffect(new float[]{dp(8),dp(6)},0));
+                canvas.drawRoundRect(dp(22),top,dp(22)+w,top+h,dp(12),dp(12),line);
+            }
+        };
+        guide.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);camera.addView(guide,new FrameLayout.LayoutParams(-1,-1));
+        TextView loading=label("正在準備相機…",15,0xFFFFFFFF,Typeface.BOLD);loading.setGravity(Gravity.CENTER);
+        loading.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);camera.addView(loading,new FrameLayout.LayoutParams(-1,-1));
+        layout.addView(camera,new LinearLayout.LayoutParams(-1,0,1f));
+        addWithMargin(layout,caption("一次放一張發票。讀到兩個 QR 後會自動進入確認，不會上傳。"),10,5);
+        dialog.setContentView(layout);dialog.show();
+        android.view.Window window=dialog.getWindow();
+        if(window!=null){window.setBackgroundDrawableResource(android.R.color.transparent);window.setLayout(-1,Math.max(dp(255),(int)(getResources().getDisplayMetrics().heightPixels*.75f)));}
+        Runnable closeCamera=startReceiptPreview(texture,new ReceiptLiveCamera.Listener(){
+            public void previewReady(){if(receiptScanner==dialog)loading.setVisibility(View.GONE);}
+            public void complete(ReceiptQr receipt){
+                if(receiptScanner!=dialog||!dialog.isShowing()||screen!=owner||isFinishing()||isDestroyed())return;
+                dialog.dismiss();
+                if(receipt!=null){owner.receipt=receipt;owner.receiptByItems=receipt.complete;owner.receiptMessage=null;}
+                else owner.receiptMessage="暫時無法使用相機，可以從相簿選發票。";
+                renderHere();
+            }
+        });
+        dialog.setOnDismissListener(ignored->{if(receiptScanner==dialog)receiptScanner=null;closeCamera.run();});
+    }
+    Runnable startReceiptPreview(android.view.TextureView texture,ReceiptLiveCamera.Listener listener){
+        return new ReceiptLiveCamera(texture,listener)::close;
+    }
+    @Override protected void onStop(){
+        if(receiptScanner!=null){android.app.Dialog dialog=receiptScanner;receiptScanner=null;dialog.dismiss();}
+        super.onStop();
     }
     private void chooseReceiptPhoto(){
         Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
         try{startActivityForResult(pick,REQ_RECEIPT_PHOTO);}catch(android.content.ActivityNotFoundException ignored){toast("無法開啟選圖介面");}
     }
-    private void scanReceipt(Uri uri,File temp){
+    private void scanReceipt(Uri uri){
         Screen owner=screen;
-        if(owner.receiptBusy){if(temp!=null)temp.delete();return;}
+        if(owner.receiptBusy)return;
         owner.receipt=null;owner.receiptMessage=null;owner.receiptBusy=true;renderHere();
         RECEIPT_QUEUE.execute(()->{
             ReceiptQr result=null;
             try{result=ReceiptPhoto.decode(getContentResolver(),uri);}catch(Exception ignored){ }
-            finally{if(temp!=null)temp.delete();}
             ReceiptQr decoded=result;
             runOnUiThread(()->{
                 if(isFinishing()||isDestroyed()||screen!=owner)return;
@@ -1719,7 +1755,7 @@ public class MainActivity extends AppCompatActivity {
         if(route.receiptBusy){addWithMargin(column,caption("正在讀取照片中的 QR Code…"),0,9);return scroll;}
         ReceiptQr receipt=route.receipt;
         if(receipt==null){
-            addWithMargin(column,action("用相機拍發票",YELLOW,this::launchReceiptCamera),0,9);
+            addWithMargin(column,action("一次掃兩個 QR Code",YELLOW,this::launchReceiptCamera),0,9);
             addWithMargin(column,action("從相簿選發票",CARD,this::chooseReceiptPhoto),0,9);
             return scroll;
         }
@@ -2261,6 +2297,13 @@ public class MainActivity extends AppCompatActivity {
     }
     @Override public void onRequestPermissionsResult(int code,String[] perms,int[] result){
         super.onRequestPermissionsResult(code,perms,result);
+        if(code==RECEIPT_CAMERA_PERMISSION){
+            Screen awaiting=receiptPermissionOwner;receiptPermissionOwner=null;
+            if(awaiting==null||awaiting!=screen||!RECEIPT.equals(screen.kind))return;
+            if(result.length>0&&result[0]==PackageManager.PERMISSION_GRANTED)showReceiptScanner();
+            else{screen.receiptMessage="未開放相機權限，可以從相簿選發票，或到系統設定開啟相機。";renderHere();}
+            return;
+        }
         if(code==3011){if(screen!=null&&TOOLS.equals(screen.kind))renderHere();return;}
         if(code==NOTICE_PERMISSION){if(result.length>0&&result[0]==PackageManager.PERMISSION_GRANTED)postLocalTestNotice();else toast("未允許通知，目標價設定仍保留");}
     }

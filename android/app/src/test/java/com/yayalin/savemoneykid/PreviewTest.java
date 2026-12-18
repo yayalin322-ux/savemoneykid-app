@@ -157,6 +157,36 @@ public class PreviewTest {
         clickUp(chip);assertEquals(1,new ExpenseStore(a.getFilesDir()).all().size());
         assertNotNull(text(a,"已存 NT$68 · 午餐"));
     }
+    public static class ReceiptPreviewActivity extends MainActivity {
+        ReceiptLiveCamera.Listener result;int closes;
+        @Override Runnable startReceiptPreview(android.view.TextureView preview,ReceiptLiveCamera.Listener listener){
+            result=listener;
+            return ()->closes++;
+        }
+    }
+    @Test public void cameraPermissionDenialLeavesAlbumAvailable(){
+        MainActivity a=app();skip(a);a.showTab(2);click(a,"掃描紙本發票");click(a,"一次掃兩個 QR Code");
+        a.onRequestPermissionsResult(1006,new String[]{android.Manifest.permission.CAMERA},new int[]{android.content.pm.PackageManager.PERMISSION_DENIED});
+        assertNotNull(containsText(a,"未開放相機權限"));assertNotNull(text(a,"從相簿選發票"));
+        assertTrue(new ExpenseStore(a.getFilesDir()).all().isEmpty());
+    }
+    @Test public void cameraSheetTransitionsToReviewWithoutPosting()throws Exception {
+        android.app.Application application=org.robolectric.RuntimeEnvironment.getApplication();
+        application.getSharedPreferences("preview_local",0).edit().putInt("legal_version",2).commit();
+        shadowOf(application).grantPermissions(android.Manifest.permission.CAMERA);
+        ReceiptPreviewActivity a=Robolectric.buildActivity(ReceiptPreviewActivity.class).setup().get();skip(a);a.showTab(2);
+        click(a,"掃描紙本發票");click(a,"一次掃兩個 QR Code");assertNotNull(a.result);
+        a.result.previewReady();
+        android.app.Dialog sheet=org.robolectric.shadows.ShadowDialog.getLatestDialog();assertTrue(sheet.isShowing());
+        Bitmap camera=VisualRenderTest.render(sheet.getWindow().getDecorView(),760,1130);
+        VisualRenderTest.savePng(camera,"preview-parity-receipt-camera.png");camera.recycle();
+        org.json.JSONObject q=ReceiptQrTest.examples().getJSONObject(1);
+        a.result.complete(ReceiptQr.parse(q.getString("left"),q.getString("right")));
+        assertFalse(sheet.isShowing());
+        shadowOf(Looper.getMainLooper()).idle();assertEquals(1,a.closes);
+        assertNotNull(text(a,"發票總額"));assertNotNull(text(a,"確認入帳 NT$340"));
+        assertTrue(new ExpenseStore(a.getFilesDir()).all().isEmpty());
+    }
     @Test public void currentLedgerRendersWeekMonthYearWithAccessibleChart()throws Exception {
         MainActivity a=app();skip(a);click(a,"＋ 記一筆");setAmount(a,"125");click(a,"午餐");click(a,"儲存這一筆");
         click(a,"看月總覽");assertNotNull(text(a,"每日支出"));
