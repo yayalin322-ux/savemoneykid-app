@@ -88,4 +88,11 @@ public class ReceiptQrTest {
         assertTrue(ReceiptPhoto.decode(synthetic).complete);
         synthetic.recycle();
     }
+    @org.junit.Test public void packedCameraPlaneIgnoresPaddingAndReadsCroppedPixels(){
+        java.nio.ByteBuffer plane=java.nio.ByteBuffer.wrap(new byte[]{0,1,2,3,91,92,4,5,6,7,93,94,8,9,10,11});
+        org.junit.Assert.assertArrayEquals(new byte[]{5,6,9,10},ReceiptPhoto.copyLuminance(plane,6,1,1,1,2,2));
+        org.junit.Assert.assertEquals(0,plane.position());
+        try{ReceiptPhoto.copyLuminance(plane,6,1,1,1,2,3);org.junit.Assert.fail("accepted incomplete camera plane");}
+        catch(IllegalArgumentException expected){ }
+    }
 }
