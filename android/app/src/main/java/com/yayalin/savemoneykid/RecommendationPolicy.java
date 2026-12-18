@@ -24,6 +24,19 @@ final class RecommendationPolicy {
         ranking=deals?ranking.thenComparing(item->!item.limited).thenComparingInt(item->item.price):ranking.thenComparing(Comparator.comparingInt(Catalog.Product::discount).reversed());
         chosen.sort(ranking.thenComparing(item->item.id));return chosen;
     }
+    static List<Catalog.Product> home(List<Catalog.Product> items,boolean deals,Set<String> tags){
+        List<Catalog.Product> chosen=new ArrayList<>();
+        for(Catalog.Product item:items)if(deals?(item.homeNew||item.homeTimeLimited):(item.homeHistoryLow||item.homeBelowAverage()>0))chosen.add(item);
+        Comparator<Catalog.Product> rank=Comparator.comparing((Catalog.Product item)->!tags.contains(item.category));
+        if(deals)rank=rank.thenComparing(item->!item.homeTimeLimited).thenComparingInt(item->item.price);
+        else rank=rank.thenComparing(Comparator.comparingInt(Catalog.Product::homeBelowAverage).reversed());
+        chosen.sort(rank);return chosen;
+    }
+    static List<Catalog.Product> homeDrops(List<Catalog.Product> items){
+        List<Catalog.Product> chosen=new ArrayList<>();
+        for(Catalog.Product item:items)if(item.homeDrop()>0)chosen.add(item);
+        chosen.sort(Comparator.comparingInt(Catalog.Product::homeDrop).reversed());return chosen;
+    }
     static List<Catalog.Product> browse(List<Catalog.Product> items,boolean deals,Set<String> tags,int style){
         if(style==2){List<Catalog.Product> sorted=new ArrayList<>(items);sorted.sort(Comparator.comparingInt((Catalog.Product p)->p.price).thenComparing(p->p.id));return sorted;}
         Map<String,Catalog.Product> ranked=new LinkedHashMap<>();

@@ -2147,14 +2147,29 @@ public class MainActivity extends AppCompatActivity {
         weight(preft,heading(g.isEmpty()?"你的逛法：未設定":deals?"你的逛法：想挖好康":"你的逛法：想省錢",16));preft.addView(action("調整",palette.card,()->open(newPreferences())));pref.addView(preft);
         pref.addView(caption(live()?(deals?"新上架與近期低價排在前面。可到偏好改排序。":"先看低於近 30 天高點的商品。可到偏好改排序。"):(deals?"同步後會把新收錄與近期低價排在前面。":"同步後先看低於近 30 天高點的商品。可到偏好改排序。")));addWithMargin(p,pref,0,12);
         addWithMargin(p,banner(live()?"價格由酷澎每小時同步，實際以酷澎結帳頁為準。":"尚未取得商品資料，連網後會同步。"),0,9);
-        homeSection(p,deals);homeSection(p,!deals);return s;
+        section(p,deals?"新上架":"省錢選品","逛全部",palette.card,()->showTab(1));
+        homeProducts(p,RecommendationPolicy.home(Catalog.ALL,deals,preferredTags()),2);
+        List<Catalog.Product> drops=RecommendationPolicy.homeDrops(Catalog.ALL);
+        if(!drops.isEmpty()){
+            addWithMargin(p,heading("降價排行",18),8,3);
+            addWithMargin(p,caption(live()?"較近 30 天高點降最多":"範例資料，不代表實際價格。"),0,8);
+            homeProducts(p,drops,3);
+        }
+        SiteEvents eventStore=offers();
+        if(!eventStore.failed())refreshOffers(false);
+        java.time.LocalDate today=java.time.LocalDate.now(SiteEvents.TAIPEI);int upcoming=0;
+        for(SiteEvents.Offer offer:eventStore.offers()){
+            if(offer.date!=null&&offer.date.isBefore(today))continue;
+            if(upcoming==0)addWithMargin(p,heading("近期檔期",18),8,7);
+            offerRow(p,offer);if(++upcoming==3)break;
+        }
+        if(upcoming>0)addWithMargin(p,action("看好康日曆",palette.card,()->{Screen next=new Screen(TOPIC);next.cat=Catalog.CALENDAR_TOPIC;open(next);}),1,14);
+        return s;
     }
-    private void homeSection(LinearLayout p,boolean deals){
-        section(p,deals?(live()?"新上架與近期低價":"新上架與近期低價"):(live()?"省錢選品":"省錢選品"),"逛全部",palette.card,()->showTab(1));
-        List<Catalog.Product> products=RecommendationPolicy.section(Catalog.ALL,deals,preferredTags());
+    private void homeProducts(LinearLayout p,List<Catalog.Product> products,int max){
         int n=0;
-        for(Catalog.Product product:products){if(deals&&!(product.newItem||product.limited))continue;
-            LinearLayout v=hard(palette.card,10);LinearLayout r=row();r.addView(illustration(product,40),new LinearLayout.LayoutParams(dp(55),dp(57)));hspace(r,10);LinearLayout l=vertical();l.addView(heading(product.name,15));l.addView(label(money(product.price)+" "+priceWord(),15,palette.accent,Typeface.BOLD));weight(r,l);v.addView(r);v.setOnClickListener(x->openProduct(product));addWithMargin(p,v,0,8);if(++n==2)break;
+        for(Catalog.Product product:products){
+            LinearLayout v=hard(palette.card,10);LinearLayout r=row();r.addView(illustration(product,40),new LinearLayout.LayoutParams(dp(55),dp(57)));hspace(r,10);LinearLayout l=vertical();l.addView(heading(product.name,15));l.addView(label(money(product.price)+" "+priceWord(),15,palette.accent,Typeface.BOLD));weight(r,l);v.addView(r);v.setOnClickListener(x->openProduct(product));addWithMargin(p,v,0,8);if(++n==max)break;
         }
     }
     private View buildLedger(){
@@ -2949,7 +2964,7 @@ public class MainActivity extends AppCompatActivity {
     }
     private void refreshOffers(boolean force) {
         offers().refresh(force, () -> {
-            if (!isFinishing() && !isDestroyed() && TOPIC.equals(screen.kind) && screen.cat == Catalog.CALENDAR_TOPIC) renderHere();
+            if (!isFinishing() && !isDestroyed() && (HOME.equals(screen.kind) || TOPIC.equals(screen.kind) && screen.cat == Catalog.CALENDAR_TOPIC)) renderHere();
         });
     }
     private View buildOfferCalendar() {

@@ -18,12 +18,16 @@ final class Catalog {
         final boolean newItem, limited;
         final String imageUrl, link, checkedAt;
         String pageSlug;
+        int homeAverage, homeHighest;
+        boolean homeHistoryLow,homeNew,homeTimeLimited;
         Product(String id, String name, int cat, String keywords, int icon, int price, int avg, boolean fresh, boolean limited, int... hist) {
             this(id,name,DEMO_CATEGORIES[cat],keywords,icon,price,avg,fresh,limited,0,null,null,"",hist);
         }
         Product(String id, String name, String cat, String keywords, int icon, int price, int avg, boolean fresh, boolean limited, int low30, String imageUrl, String link, String checkedAt, int... hist) {
             this.id=id; this.name=name; this.category=cat; this.keywords=keywords; this.icon=icon;
             this.price=price; this.average=Math.max(avg,price); this.history=hist; this.newItem=fresh; this.limited=limited;
+            this.homeAverage=avg; this.homeHighest=Arrays.stream(hist).max().orElse(price);
+            this.homeHistoryLow=limited; this.homeNew=fresh; this.homeTimeLimited=limited;
             this.low30=low30; this.imageUrl=imageUrl==null||imageUrl.isEmpty()?null:imageUrl;
             this.link=link==null||link.isEmpty()?null:link; this.checkedAt=checkedAt==null?"":checkedAt;
         }
@@ -41,6 +45,9 @@ final class Catalog {
             return low==Integer.MAX_VALUE?price:low;
         }
         int suggestedTarget(){return Math.min(pastLow(),price);}
+        int homeDrop(){return relativeTo(homeHighest);}
+        int homeBelowAverage(){return relativeTo(homeAverage);}
+        private int relativeTo(int base){return base<=0?0:Math.max(0,(int)((1d-(double)price/base)*100));}
         int discount() {return average > 0 ? Math.max(0, (int)((average-price)*100L/average)) : 0;}
         boolean matches(String q) {
             String text = normalized(name + " " + category + " " + keywords);
@@ -112,6 +119,8 @@ final class Catalog {
                 String cat=o.optString("category","酷澎商品").trim();if(cat.isEmpty())cat="酷澎商品";if(!cats.contains(cat))cats.add(cat);
                 ArrayList<Integer> hist=new ArrayList<>();org.json.JSONArray sp=o.optJSONArray("sparkline30d");
                 if(sp!=null)for(int j=0;j<sp.length();j++){org.json.JSONObject pt=sp.optJSONObject(j);if(pt==null)continue;int v=pt.optInt("price",-1);if(v>0)hist.add(v);}
+                int historyMean = hist.isEmpty()?price:(int)(hist.stream().mapToLong(Integer::longValue).sum()/hist.size());
+                int historyHigh = hist.stream().mapToInt(Integer::intValue).max().orElse(price);
                 if(hist.isEmpty()||hist.get(hist.size()-1)!=price)hist.add(price);
                 int[] h=new int[hist.size()];for(int j=0;j<h.length;j++)h[j]=hist.get(j);
                 boolean fresh=false;String created=o.optString("createdAt","");
@@ -119,6 +128,11 @@ final class Catalog {
                 Product product = new Product("cp"+id,name,cat,"",iconFor(name),price,o.optInt("recentHighPrice",price),fresh,
                         o.optBoolean("isAtRecordedLow",false),o.optInt("lowestRecordedPrice",price),o.optString("imageUrl",""),
                         o.optString("affiliateUrl",o.optString("coupangUrl","")),o.optString("lastPriceCheckedAt",""),h);
+                product.homeAverage=historyMean;
+                product.homeHighest=o.optInt("highestRecordedPrice",historyHigh);
+                product.homeHistoryLow=o.optBoolean("isAtRecordedLow",false);
+                product.homeNew=o.optInt("historyCount",99)<=2;
+                product.homeTimeLimited=o.optDouble("discountFrom30dHighPercent",0)>=15d;
                 product.pageSlug = o.isNull("slug") ? null : o.optString("slug").trim();
                 out.add(product);
             }

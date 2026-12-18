@@ -462,11 +462,11 @@ public class PreviewTest {
         click(a,"歷史低點"); assertNotNull(text(a,"測試咖啡")); assertNull(text(a,"測試綠茶"));
     }
     @Test public void websiteCalendarUsesOnlyValidatedOffersAndPreservesSelectedDay() throws Exception {
-        MainActivity a=app(); skip(a);
         java.time.LocalDate day = java.time.LocalDate.now(SiteEvents.TAIPEI);
         String payload = "{\"events\":[{\"id\":1,\"badge\":\"優惠碼\",\"eventDate\":\""+day+"\",\"title\":\"測試網站優惠\",\"summary\":\"示範優惠說明\",\"content\":\"檔期：示範\\n適用條件\\n來源：https://example.invalid/official\"}]}";
-        java.nio.file.Files.write(new java.io.File(a.getFilesDir(),"public-events-v1.json").toPath(),payload.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        a.showTab(1); click(a,"好康日曆");
+        android.content.Context ctx=org.robolectric.RuntimeEnvironment.getApplication();
+        java.nio.file.Files.write(new java.io.File(ctx.getFilesDir(),"public-events-v1.json").toPath(),payload.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        MainActivity a=app();skip(a);a.showTab(1); click(a,"好康日曆");
         clickUp(exactDesc(a,day.getDayOfMonth()+" 日，有 1 個優惠活動"));
         assertNotNull(text(a,day.getDayOfMonth()+" 日的優惠"));
         assertNull(text(a,"以下是範例內容，不是可領取的優惠。"));
@@ -491,6 +491,32 @@ public class PreviewTest {
         shadowOf((android.app.Application)a.getApplicationContext()).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS);
         click(a,"發送一則測試通知");assertEquals(1,manager.getActiveNotifications().length);
         assertTrue(manager.getActiveNotifications()[0].getNotification().extras.getCharSequence(android.app.Notification.EXTRA_TITLE).toString().contains("本機測試"));
+    }
+    @Test public void remoteCatalogCartUsesLiveLabelsWithoutDemoTargetControl() throws Exception {
+        MainActivity a=app();skip(a);
+        assertEquals(2,Catalog.useRemote(FIXTURE));
+        a.showTab(1);click(a,"測試綠茶");click(a,"加入購物車");click(a,"加入購物車");
+        clickUp(exactDesc(a,"購物車，2 件"));
+        assertNotNull(text(a,"購物車只存本機，金額是酷澎同步價，不會向商家下單。"));
+        assertNotNull(text(a,"小計"));assertNotNull(text(a,"NT$50"));assertNotNull(containsText(a,"酷澎單價"));
+        assertNotNull(text(a,"降價通知"));assertNotNull(text(a,"左滑商品可以移除。"));
+        assertNull(containsText(a,"範例"));assertNull(containsText(a,"試設"));assertNull(containsText(a,"商家結帳尚未開放"));
+        snap(a,"remote-branch-cart-fixture");
+        click(a,"測試綠茶");assertNotNull(text(a,"前往購買"));
+    }
+    @Test public void homeUsesRankedPublicProductsAndUpcomingWebsiteEvents() throws Exception {
+        java.time.LocalDate today=java.time.LocalDate.now(SiteEvents.TAIPEI);
+        String payload="{\"events\":[{\"id\":1,\"title\":\"已過期檔期\",\"eventDate\":\""+today.minusDays(2)+"\"},{\"id\":2,\"title\":\"測試近期檔期\",\"eventDate\":\""+today.plusDays(1)+"\"}]}";
+        android.content.Context ctx=org.robolectric.RuntimeEnvironment.getApplication();
+        java.nio.file.Files.write(new java.io.File(ctx.getFilesDir(),"public-events-v1.json").toPath(),payload.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        MainActivity a=app();skip(a);assertEquals(2,Catalog.useRemote(FIXTURE));a.showTab(0);
+        assertNotNull(text(a,"省錢選品"));assertNotNull(text(a,"降價排行"));assertNotNull(text(a,"近期檔期"));
+        assertNotNull(text(a,"測試近期檔期"));assertNull(text(a,"已過期檔期"));
+        assertEquals("cp1",RecommendationPolicy.homeDrops(Catalog.ALL).get(0).id);
+        assertEquals(1,RecommendationPolicy.homeDrops(Catalog.ALL).size());
+        ScrollView sc=(ScrollView)find(root(a),v->v instanceof ScrollView);snap(a,"home-parity-top");
+        sc.fullScroll(View.FOCUS_DOWN);snap(a,"home-parity-offers");
+        click(a,"看好康日曆");assertNotNull(text(a,"點一個日期看當天的優惠。"));
     }
     @Test public void catalogFilterAndOrder(){
         assertEquals(30,Catalog.ALL.size());assertEquals(30,new HashSet<>(Catalog.ALL.stream().map(p->p.id).collect(java.util.stream.Collectors.toList())).size());
