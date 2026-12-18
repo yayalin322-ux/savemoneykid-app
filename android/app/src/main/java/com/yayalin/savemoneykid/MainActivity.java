@@ -314,7 +314,7 @@ public class MainActivity extends AppCompatActivity {
             case SEARCH: barTitle.setText("搜尋商品");panel=buildSearch();break;
             case CART: barTitle.setText("購物車");panel=buildCart();break;
             case DETAIL: barTitle.setText("商品詳情");panel=buildDetail();break;
-            case TOPIC: barTitle.setText(Catalog.TOPICS[screen.cat]);panel=screen.cat==2?buildOfferCalendar():buildTopic();break;
+            case TOPIC: barTitle.setText(Catalog.TOPICS[screen.cat]);panel=screen.cat==Catalog.CALENDAR_TOPIC?buildOfferCalendar():buildTopic();break;
             case OFFER: barTitle.setText("優惠詳情");panel=buildOfferDetail();break;
             case INTRO: case PREF: barTitle.setText(intro?"省錢屁孩日記":"首頁偏好");panel=buildPreference(intro);break;
             default: barTitle.setText("首頁");panel=buildHome();break;
@@ -752,7 +752,7 @@ public class MainActivity extends AppCompatActivity {
         catch(Exception e){toast("找不到可開啟連結的瀏覽器");}
     }
     private String syncStatus(){
-        if(!live())return "目前顯示內建範例商品。連網同步後會換成酷澎商品與價格。";
+        if(!live())return "尚未取得商品資料。連網後可重新同步，不顯示範例價格。";
         long t=Sync.lastSync(this);String at=t>0?new java.text.SimpleDateFormat("MM/dd HH:mm",java.util.Locale.getDefault()).format(new java.util.Date(t)):"未知";
         return "來源：酷澎（deals.yayalin.com），每小時同步。上次更新 "+at+"，共 "+Catalog.ALL.size()+" 件商品。";
     }
@@ -1460,12 +1460,12 @@ public class MainActivity extends AppCompatActivity {
         addWithMargin(p,m,0,13);
         String g=goal();boolean deals="deals".equals(g);LinearLayout pref=hard(PEACH,15);LinearLayout preft=row();
         weight(preft,heading(g.isEmpty()?"你的逛法：未設定":deals?"你的逛法：想挖好康":"你的逛法：想省錢",16));preft.addView(action("調整",CARD,()->open(newPreferences())));pref.addView(preft);
-        pref.addView(caption(live()?(deals?"新上架與近期低價排在前面。可到偏好改排序。":"先看低於近 30 天高點的商品。可到偏好改排序。"):(deals?"新上架與限時範例排在前面。":"先看低於範例均價的商品。可到偏好改排序。")));addWithMargin(p,pref,0,12);
-        addWithMargin(p,banner(live()?"價格由酷澎每小時同步，實際以酷澎結帳頁為準。":"以下商品、價格與優惠均為範例。"),0,9);
+        pref.addView(caption(live()?(deals?"新上架與近期低價排在前面。可到偏好改排序。":"先看低於近 30 天高點的商品。可到偏好改排序。"):(deals?"同步後會把新收錄與近期低價排在前面。":"同步後先看低於近 30 天高點的商品。可到偏好改排序。")));addWithMargin(p,pref,0,12);
+        addWithMargin(p,banner(live()?"價格由酷澎每小時同步，實際以酷澎結帳頁為準。":"尚未取得商品資料，連網後會同步。"),0,9);
         homeSection(p,deals);homeSection(p,!deals);return s;
     }
     private void homeSection(LinearLayout p,boolean deals){
-        section(p,deals?(live()?"新上架與近期低價":"新上架與限時示意"):(live()?"省錢選品":"省錢選品示意"),"逛全部",CARD,()->showTab(1));
+        section(p,deals?(live()?"新上架與近期低價":"新上架與近期低價"):(live()?"省錢選品":"省錢選品"),"逛全部",CARD,()->showTab(1));
         List<Catalog.Product> products=Catalog.recommendations(null,deals?"deals":"save");
         if(preferredMask()!=0)products.sort(java.util.Comparator.comparing(pick->!preferred(pick)));
         int n=0;
@@ -1501,8 +1501,8 @@ public class MainActivity extends AppCompatActivity {
         if(step==0){
             addWithMargin(p,heading("你下載這個 App，最想做什麼？",28),0,8);
             addWithMargin(p,caption("這個答案決定首頁先看到哪一區，之後可在設定修改。"),0,16);
-            addWithMargin(p,choice("想省錢","先看低於均價和價格走勢的範例",R.drawable.smk_book,"save"),0,10);
-            addWithMargin(p,choice("想挖好康","先看新上架和限時優惠範例",R.drawable.smk_gift,"deals"),0,12);
+            addWithMargin(p,choice("想省錢","先看價格走勢與近期低價",R.drawable.smk_book,"save"),0,10);
+            addWithMargin(p,choice("想挖好康","先看新上架和限時優惠",R.drawable.smk_gift,"deals"),0,12);
             addWithMargin(p,action("這題先不選",CARD,()->{screen.prefGoal="";moveQuestion(1);}),0,8);
         }else if(step==1){
             addWithMargin(p,heading("你想先逛哪些分類？",28),0,8);
@@ -1548,7 +1548,7 @@ public class MainActivity extends AppCompatActivity {
     }
     private View buildDeals(){
         ScrollView s=page();LinearLayout p=column(s);
-        addWithMargin(p,banner(live()?"商品與價格來自酷澎，每小時同步；點進商品可用分潤連結購買。":"活動、日期、商品和價格皆為範例。"),0,12);
+        addWithMargin(p,banner(live()?"商品與價格來自酷澎，每小時同步；點進商品可用分潤連結購買。":"商品資料尚未同步；好康日曆會另外讀取網站優惠。"),0,12);
         addWithMargin(p,heading("今天想逛什麼？",26),0,4);
         addWithMargin(p,caption("挑一個類型進去，或繼續往下滑看商品。"),0,12);
         for(int i=0;i<Catalog.TOPICS.length;i++){final int topic=i;LinearLayout c=hard(CARD,10);LinearLayout r=row();
@@ -1558,9 +1558,10 @@ public class MainActivity extends AppCompatActivity {
         }
         section(p,"探索商品","篩選與排序",CARD,this::filter);
         categoryRail(p);
-        if(screen.cat!=0||screen.lowOnly||screen.sort!=0)addWithMargin(p,caption(Catalog.CATEGORIES[screen.cat]+" · "+Catalog.SORTS[screen.sort]+(screen.lowOnly?" · 樣本最低":"")),0,7);
+        if(screen.cat<0||screen.cat>=Catalog.CATEGORIES.length)screen.cat=0;
+        if(screen.cat!=0||screen.lowOnly||screen.sort!=0)addWithMargin(p,caption(Catalog.CATEGORIES[screen.cat]+" · "+Catalog.SORTS[screen.sort]+(screen.lowOnly?" · 近 30 天最低":"")),0,7);
         List<Catalog.Product> list=Catalog.select("",screen.cat,screen.sort,screen.lowOnly);
-        if(list.isEmpty())p.addView(caption(live()?"沒有符合篩選的商品。試試其它分類。":"沒有符合篩選的範例商品。試試其它分類。"));else pageGrid(p,s,list,live()?"看完所有符合的商品了。":"看完所有符合的範例商品了。");
+        if(list.isEmpty())p.addView(caption(live()?"沒有符合篩選的商品。試試其它分類。":"目前尚無商品資料。"));else pageGrid(p,s,list,live()?"看完所有符合的商品了。":"看完所有符合的範例商品了。");
         return s;
     }
     private void categoryRail(LinearLayout p){
@@ -1572,7 +1573,7 @@ public class MainActivity extends AppCompatActivity {
     private void filter(){
         LinearLayout form=vertical();form.setPadding(dp(20),dp(6),dp(20),dp(2));form.addView(caption("商品分類"));Spinner cat=spinner(Catalog.CATEGORIES,screen.cat);form.addView(cat);
         addWithMargin(form,caption("排序方式"),10,0);Spinner sort=spinner(Catalog.SORTS,screen.sort);form.addView(sort);
-        CheckBox low=new CheckBox(this);low.setText(live()?"只看目前等於近 30 天最低價":"只看範例價等於樣本最低價");low.setChecked(screen.lowOnly);form.addView(low);
+        CheckBox low=new CheckBox(this);low.setText(live()?"只看目前等於近 30 天最低價":"只看近 30 天最低價");low.setChecked(screen.lowOnly);form.addView(low);
         new AlertDialog.Builder(this).setTitle("篩選與排序").setView(form).setNegativeButton("取消",null)
             .setNeutralButton("重設",(d,w)->{screen.cat=0;screen.sort=0;screen.lowOnly=false;screen.shown=0;renderHere();})
             .setPositiveButton("套用",(d,w)->{screen.cat=cat.getSelectedItemPosition();screen.sort=sort.getSelectedItemPosition();screen.lowOnly=low.isChecked();screen.shown=0;renderHere();}).show();
@@ -1630,7 +1631,7 @@ public class MainActivity extends AppCompatActivity {
         input.setPadding(dp(13),dp(10),dp(13),dp(10));input.setMinHeight(dp(50));input.setBackground(shape(CARD,ACCENT,14));input.setInputType(InputType.TYPE_CLASS_TEXT);input.setImeOptions(EditorInfo.IME_ACTION_SEARCH|EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(70)});input.setText(screen.query);input.setSelection(input.length());
         LinearLayout field=row();weight(field,input);hspace(field,6);TextView clear=action("清空",CARD,()->{input.setText("");focusSearch();});field.addView(clear);clear.setVisibility(input.length()>0?View.VISIBLE:View.GONE);addWithMargin(p,field,0,9);
-        addWithMargin(p,banner(live()?"搜尋已同步的酷澎商品目錄（每小時更新）。":"只搜尋 App 內的範例目錄，不查即時上架資料。"),0,12);
+        addWithMargin(p,banner(live()?"搜尋已同步的酷澎商品目錄（每小時更新）。":"目前尚未取得商品目錄，連網同步後即可搜尋。"),0,12);
         LinearLayout result=vertical();p.addView(result);
         Runnable refresh=()->{clear.setVisibility(input.length()>0?View.VISIBLE:View.GONE);searchResults(result,s,input);};refresh.run();
         input.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence t,int a,int c,int f){}public void onTextChanged(CharSequence t,int a,int b,int c){screen.query=t.toString();screen.shown=0;refresh.run();}public void afterTextChanged(Editable e){}});
@@ -1644,16 +1645,16 @@ public class MainActivity extends AppCompatActivity {
             section(out,"最近搜尋",recentSearch.isEmpty()?null:"清除",CARD,recentSearch.isEmpty()?null:()->{recentSearch.clear();appPrefs().edit().remove("recent").apply();searchResults(out,s,field);});
             if(recentSearch.isEmpty())addWithMargin(out,caption("沒有最近搜尋。搜尋紀錄只存在這支手機。"),0,9);
             else{LinearLayout c=hard(CARD,9);for(String term:recentSearch){TextView t=action(term,CARD,()->submitKeyword(field,term));addWithMargin(c,t,0,5);}addWithMargin(out,c,0,8);}
-            section(out,live()?"推薦關鍵字":"推薦關鍵字 · 範例",null,CARD,null);HorizontalScrollView rail=new HorizontalScrollView(this);rail.setHorizontalScrollBarEnabled(false);LinearLayout r=row();rail.addView(r);
+            section(out,live()?"推薦關鍵字":"推薦關鍵字",null,CARD,null);HorizontalScrollView rail=new HorizontalScrollView(this);rail.setHorizontalScrollBarEnabled(false);LinearLayout r=row();rail.addView(r);
             for(String k:Catalog.SUGGESTIONS){r.addView(action(k,r.getChildCount()==0?YELLOW:CARD,()->submitKeyword(field,k)));hspace(r,6);}addWithMargin(out,rail,0,8);
         }else{
             section(out,"搜尋結果","篩選與排序",CARD,this::filter);
-            if(screen.cat!=0||screen.sort!=0||screen.lowOnly)addWithMargin(out,caption(Catalog.CATEGORIES[screen.cat]+" · "+Catalog.SORTS[screen.sort]+(screen.lowOnly?" · 樣本最低":"")),0,5);
+            if(screen.cat!=0||screen.sort!=0||screen.lowOnly)addWithMargin(out,caption(Catalog.CATEGORIES[screen.cat]+" · "+Catalog.SORTS[screen.sort]+(screen.lowOnly?" · 近 30 天最低":"")),0,5);
             List<Catalog.Product> products=Catalog.select(q,screen.cat,screen.sort,screen.lowOnly);
             if(!products.isEmpty()){addWithMargin(out,caption(products.size()+(live()?" 件商品":" 件範例商品")),0,9);pageGrid(out,s,products,live()?"已顯示所有符合的商品。":"已顯示所有符合的範例商品。");return;}
             LinearLayout empty=hard(PEACH,13);empty.addView(heading("找不到符合的商品",17));addWithMargin(empty,caption("請試試另一個關鍵字，或調整篩選條件。"),4,1);addWithMargin(out,empty,0,12);
         }
-        section(out,live()?"推薦商品":"推薦商品 · 範例",null,CARD,null);pageGrid(out,s,Catalog.recommendations(null,goal()),live()?"推薦已看完，沒有重複商品。":"範例推薦已看完，沒有重複商品。");
+        section(out,live()?"推薦商品":"推薦商品",null,CARD,null);pageGrid(out,s,Catalog.recommendations(null,goal()),live()?"推薦已看完，沒有重複商品。":"範例推薦已看完，沒有重複商品。");
     }
     private void submitKeyword(EditText field,String q){field.setText(q);field.setSelection(field.length());remember(q);hideKeyboard();}
     private View buildDetail(){
@@ -1725,7 +1726,7 @@ public class MainActivity extends AppCompatActivity {
     }
     private void refreshOffers(boolean force) {
         offers().refresh(force, () -> {
-            if (!isFinishing() && !isDestroyed() && TOPIC.equals(screen.kind) && screen.cat == 2) renderHere();
+            if (!isFinishing() && !isDestroyed() && TOPIC.equals(screen.kind) && screen.cat == Catalog.CALENDAR_TOPIC) renderHere();
         });
     }
     private View buildOfferCalendar() {
@@ -1820,20 +1821,46 @@ public class MainActivity extends AppCompatActivity {
         }),0,9);
         return scroll;
     }
-    private View buildTopic(){
-        ScrollView s=page();LinearLayout p=column(s);int type=screen.cat;
-        addWithMargin(p,banner("以下是範例內容，不是可領取的優惠。"),0,11);
-        addWithMargin(p,heading(Catalog.TOPICS[type],26),0,3);addWithMargin(p,caption(Catalog.TOPIC_NOTES[type]),0,13);
-        String[][] cards;
-        switch(type){
-            case 1:cards=new String[][]{{"餐飲 · 範例","指定飲品買一送一","示意：同品項、同尺寸；每人限用一組。"},{"外送 · 範例","晚餐外送滿額折抵","示意：限指定店家與時段，運費另計。"},{"玩樂 · 範例","展覽早鳥票","示意：指定場次及入場日期。"}};break;
-            case 2:cards=new String[][]{{"範例日期 12/12","指定飲品買一送一","示意：活動結束日。"},{"範例日期 12/14","晚餐外送滿額折抵","示意：活動結束日。"},{"範例日期 12/16","展覽早鳥票","示意：早鳥截止日。"}};break;
-            case 3:cards=new String[][]{{"範例步驟 01","先看優惠條件","確認品項、門市、最低消費和其他限制。"},{"範例步驟 02","確認有效期間","結帳前以商家當下公告為準，別把範例日期當真。"},{"範例步驟 03","比本來要付的總額","把運費和門檻一起算，不為了折扣多買。"}};break;
-            case 4:cards=new String[][]{{"範例期限 12/12","指定飲品買一送一","示意：以範例期限排序，不代表即將到期。"},{"範例期限 12/14","晚餐外送滿額折抵","示意：沒有可用的折扣碼。"},{"範例期限 12/16","展覽早鳥票","示意：沒有可用的購票連結。"}};break;
-            default:cards=new String[][]{{"買一送一 · 範例","指定飲品買一送一","示意：同品項、同尺寸；每人限用一組。"},{"折扣碼 · 範例","晚餐外送滿額折抵","示意：限指定店家與時段，運費另計。"},{"限時檔期 · 範例","展覽早鳥票","示意：指定場次入場，名額有限。"}};
+    private View buildTopic() {
+        ScrollView sc=page(); LinearLayout column=column(sc);
+        int type=screen.cat;
+        addWithMargin(column,banner("商品與價格由本站同步，實際以酷澎頁面為準。"),0,11);
+        if (!live()) {
+            addWithMargin(column,caption("尚未取得網站商品資料。"),0,10);
+            if(!Sync.isTest())addWithMargin(column,action("重新同步",CARD,()->Sync.now(this,ok->{if(!isFinishing()&&!isDestroyed()){onRemoteUpdated();renderHere();}})),0,8);
+            return sc;
         }
-        for(String[] c:cards){LinearLayout card=hard(CARD,15);card.addView(label(c[0],13,ACCENT,Typeface.BOLD));addWithMargin(card,heading(c[1],18),4,3);card.addView(caption(c[2]));addWithMargin(p,card,0,10);}
-        addWithMargin(p,caption("本頁未串接商家或活動資料，也不會發送提醒。"),6,8);return s;
+        List<Catalog.Product> products=new ArrayList<>(Catalog.ALL);
+        if (type==0) {
+            addWithMargin(column,heading("選一個活動",18),0,8);
+            java.util.LinkedHashMap<String,Integer> counts=new java.util.LinkedHashMap<>();
+            for(Catalog.Product p:products)counts.put(p.category,counts.getOrDefault(p.category,0)+1);
+            List<String> categories=new ArrayList<>(counts.keySet());
+            categories.sort(java.util.Comparator.<String>comparingInt(counts::get).reversed().thenComparing(java.util.Comparator.naturalOrder()));
+            for(int i=0;i<categories.size();i+=2){
+                LinearLayout line=row();
+                for(int c=i;c<Math.min(i+2,categories.size());c++){
+                    String name=categories.get(c);
+                    TextView chip=action(name,name.equals(screen.query)?YELLOW:CARD,()->{
+                        screen.query=name.equals(screen.query)?"":name; screen.shown=0;renderHere();
+                    });
+                    chip.setSelected(name.equals(screen.query)); weight(line,chip); if(c==i)hspace(line,8);
+                }
+                addWithMargin(column,line,0,6);
+            }
+            if(screen.query.isEmpty())return sc;
+            products.removeIf(p->!screen.query.equals(p.category));
+        } else if(type==1) {
+            products.removeIf(p->p.discount()==0); products.sort(java.util.Comparator.comparingInt(Catalog.Product::discount).reversed());
+        } else if(type==2) {
+            products.removeIf(p->!p.limited); products.sort(java.util.Comparator.comparingInt(p->p.price));
+        } else if(type==4) {
+            products.removeIf(p->!p.newItem); products.sort(java.util.Comparator.comparing((Catalog.Product p)->p.checkedAt).reversed());
+        }
+        addWithMargin(column,caption(products.size()+" 項商品"),4,9);
+        if(products.isEmpty()) addWithMargin(column,caption("目前沒有符合這個活動的商品。"),0,8);
+        else pageGrid(column,sc,products,"已顯示所有商品。");
+        return sc;
     }
     private void saveForm(Screen route){
         if(!ADD.equals(route.kind)||amountInput==null)return;

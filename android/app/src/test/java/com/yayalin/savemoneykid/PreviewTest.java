@@ -22,6 +22,7 @@ import java.util.*;
 @Config(sdk=33,qualifiers="zh-rTW-w390dp-h840dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class PreviewTest {
+    @org.junit.Before public void testCatalog(){Catalog.useDemo();}
     static MainActivity app(){org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("preview_local",0).edit().putInt("legal_version",2).commit();return Robolectric.buildActivity(MainActivity.class).setup().get();}
     interface Match{boolean test(View v);}
     static View find(View root,Match m){if(m.test(root))return root;if(root instanceof ViewGroup){ViewGroup g=(ViewGroup)root; for(int i=0;i<g.getChildCount();i++){View t=find(g.getChildAt(i),m);if(t!=null)return t;}}return null;}
@@ -101,8 +102,8 @@ public class PreviewTest {
         EditText b=(EditText)exactDesc(a,"每月購物預算，台幣");assertNotNull(b);b.setText("3000");click(a,"完成，開始使用");
         assertNotNull(text(a,"你的逛法：想挖好康"));assertNotNull(text(a,"購物預算 NT$3,000 · 已記 NT$0"));
         assertEquals(3,a.getSharedPreferences("preview_local",0).getInt("prefer_cats",0));
-        snap(a,"home");a.showTab(1);snap(a,"deals");assertNotNull(text(a,"快到期專區"));
-        for(String topic:Catalog.TOPICS){click(a,topic);assertNotNull(text(a,topic.equals("好康日曆")?"點一個日期看當天的優惠。":"以下是範例內容，不是可領取的優惠。"));a.getOnBackPressedDispatcher().onBackPressed();}
+        snap(a,"home");a.showTab(1);snap(a,"deals");assertNotNull(text(a,"最新收錄"));
+        for(String topic:Catalog.TOPICS){click(a,topic);assertNotNull(text(a,topic.equals("好康日曆")?"點一個日期看當天的優惠。":"尚未取得網站商品資料。"));a.getOnBackPressedDispatcher().onBackPressed();}
     }
     @Test public void recordCopyAndMonthAreLocal(){
         MainActivity a=app();skip(a);click(a,"＋ 記一筆");setAmount(a,"0");click(a,"餐飲");click(a,"儲存這一筆");assertNotNull(text(a,"儲存這一筆"));
@@ -194,6 +195,24 @@ public class PreviewTest {
             assertNull(Catalog.byId("cp2").pageSlug);
             assertEquals("https://aff.example/2",Catalog.byId("cp2").shareUrl());
         } finally { Catalog.useDemo(); }
+    }
+    @Test public void coldOfflineCatalogDoesNotShowSampleProducts() {
+        Catalog.resetPublicCache();
+        MainActivity a=app();skip(a);
+        assertNull(Catalog.byId("demo-3"));
+        assertNotNull(text(a,"尚未取得商品資料，連網後會同步。"));
+        a.showTab(1);
+        click(a,"歷史低點");
+        assertNotNull(text(a,"尚未取得網站商品資料。"));
+        assertNull(text(a,"以下是範例內容，不是可領取的優惠。"));
+    }
+    @Test public void liveProductTopicsSeparateDiscountAndHistoryLow() {
+        MainActivity a=app();skip(a);
+        assertEquals(2,Catalog.useRemote(FIXTURE));
+        a.showTab(1);
+        click(a,"降價排行"); assertNotNull(text(a,"測試綠茶")); assertNull(text(a,"測試咖啡"));
+        a.getOnBackPressedDispatcher().onBackPressed();
+        click(a,"歷史低點"); assertNotNull(text(a,"測試咖啡")); assertNull(text(a,"測試綠茶"));
     }
     @Test public void websiteCalendarUsesOnlyValidatedOffersAndPreservesSelectedDay() throws Exception {
         MainActivity a=app(); skip(a);

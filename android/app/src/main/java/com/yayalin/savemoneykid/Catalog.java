@@ -4,11 +4,12 @@ import java.util.*;
 
 final class Catalog {
     private static final String[] DEMO_CATEGORIES = {"全部分類", "居家生活", "美妝保養", "3C 家電", "服飾內著", "食品飲料", "母嬰用品"};
-    static volatile String[] CATEGORIES = DEMO_CATEGORIES;
+    static volatile String[] CATEGORIES = {"全部分類"};
     static final String[] SORTS = {"預設排序", "價格由低到高", "價格由高到低", "折扣幅度", "新上架優先"};
-    static final String[] TOPICS = {"優惠活動", "吃喝玩樂", "好康日曆", "攻略教學", "快到期專區"};
-    static final String[] TOPIC_NOTES = {"折扣碼、買一送一", "外送、餐飲與玩樂", "按日期看優惠", "看條件與使用方式", "先看最早到期的"};
-    static final int[] TOPIC_ICONS = {R.drawable.smk_gift, R.drawable.smk_food, R.drawable.smk_date, R.drawable.smk_guide, R.drawable.smk_clock};
+    static final int CALENDAR_TOPIC = 3;
+    static final String[] TOPICS = {"優惠活動", "降價排行", "歷史低點", "好康日曆", "最新收錄"};
+    static final String[] TOPIC_NOTES = {"依酷澎活動分類逛", "較 30 天高點降最多", "現在就是紀錄最低價", "按日期看網站優惠", "近期新收錄的商品"};
+    static final int[] TOPIC_ICONS = {R.drawable.smk_gift, R.drawable.smk_arrow, R.drawable.smk_book, R.drawable.smk_date, R.drawable.smk_clock};
     static final String[] SUGGESTIONS = {"保溫", "居家生活", "粉餅", "服飾", "3C 家電", "食品飲料"};
     static final class Product {
         final String id, name, category, keywords;
@@ -84,7 +85,7 @@ final class Catalog {
         s("sample-29","溫控快煮壺 0.8L",3,"家電 沖泡",R.drawable.smk_device,949,1190,false,true),
         s("sample-30","輕量可折購物袋",4,"帆布 環保袋",R.drawable.smk_bag,229,280,true,false)
     ));
-    static volatile List<Product> ALL = DEMO;
+    static volatile List<Product> ALL = Collections.emptyList();
     private static volatile boolean remote;
     static boolean usingRemote(){return remote;}
     private static int iconFor(String name){
@@ -124,11 +125,15 @@ final class Catalog {
             return out.size();
         }catch(Exception e){return -1;}
     }
+    static synchronized void resetPublicCache(){ALL=Collections.emptyList();CATEGORIES=new String[]{"全部分類"};remote=false;}
+    // Test fixtures only; the App never calls this when offline.
     static synchronized void useDemo(){ALL=DEMO;CATEGORIES=DEMO_CATEGORIES;remote=false;}
     static Product byId(String id) { for (Product p : ALL) if (p.id.equals(id)) return p; return null; }
     static List<Product> select(String query, int cat, int sort, boolean lowOnly) {
         List<Product> out=new ArrayList<>();
-        for (Product p : ALL) if ((cat==0||p.category.equals(CATEGORIES[cat])) && (!lowOnly||p.price==p.low()) && p.matches(query)) out.add(p);
+        String[] names=CATEGORIES;
+        String category=cat>0&&cat<names.length?names[cat]:null;
+        for (Product p : ALL) if ((category==null||p.category.equals(category)) && (!lowOnly||p.price==p.low()) && p.matches(query)) out.add(p);
         if(sort==1) out.sort(Comparator.comparingInt(p->p.price));
         if(sort==2) out.sort(Comparator.comparingInt((Product p)->p.price).reversed());
         if(sort==3) out.sort(Comparator.comparingInt(Product::discount).reversed());
