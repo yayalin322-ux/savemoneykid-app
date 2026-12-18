@@ -88,6 +88,9 @@ public class MainActivity extends AppCompatActivity {
     private ExpenseStore store;
     private PriceWatches priceWatches;
     private ReviewFootprints footprints;
+    private boolean activityForeground;
+    private Runnable pendingReviewShare;
+    private File pendingReviewFile;
     private static final java.util.concurrent.Executor REVIEW_EXPORTS=java.util.concurrent.Executors.newSingleThreadExecutor();
     private FrameLayout content;
     private LinearLayout toolbar;
@@ -1697,23 +1700,62 @@ public class MainActivity extends AppCompatActivity {
         weight(step,action("播放／暫停",CARD,()->player.pause(!player.paused())));hspace(step,5);weight(step,action("下一段",CARD,()->player.step(1)));
         addWithMargin(layout,step,5,5);
         TextView image=action("分享這段成圖片",YELLOW,null);
-        image.setOnClickListener(v->{
-            image.setEnabled(false);player.sharing(true);ReviewStory.Page page=player.page();
-            REVIEW_EXPORTS.execute(()->{
-                File created=null;try{created=ReviewExport.image(getApplicationContext(),page);}catch(Exception ignored){}
-                File ready=created;runOnUiThread(()->{
-                    if(screen!=owner||isFinishing()||isDestroyed()){if(ready!=null)ready.delete();return;}
-                    image.setEnabled(true);player.sharing(false);
-                    if(ready==null){toast("圖片沒有產生成功，請再試一次。");return;}
-                    try{startActivity(ReviewExport.chooser(this,ready,"image/png","分享這段回顧"));}
-                    catch(RuntimeException failure){ready.delete();toast("無法開啟分享");}
-                });
-            });
-        });
+        TextView movie=action("分享完整影片",CARD,null);
+        image.setOnClickListener(v->queueReviewExport(owner,player,image,movie,false));
+        movie.setOnClickListener(v->queueReviewExport(owner,player,image,movie,true));
         addWithMargin(layout,image,0,5);
+        addWithMargin(layout,movie,0,5);
         addWithMargin(layout,caption("點左回上段 · 點右跳下段 · 左右滑也可以"),3,2);
         return layout;
     }
+    private void queueReviewExport(Screen owner,ReviewPlayer player,TextView image,TextView movie,boolean video){
+        image.setEnabled(false);movie.setEnabled(false);player.sharing(true);
+        if(video)movie.setText("影片產生中 0%");
+        ReviewStory.Page page=player.page();List<ReviewStory.Page> story=player.pages();
+        java.util.concurrent.atomic.AtomicBoolean cancelled=new java.util.concurrent.atomic.AtomicBoolean();
+        View.OnAttachStateChangeListener detach=new View.OnAttachStateChangeListener(){
+            public void onViewAttachedToWindow(View ignored){}
+            public void onViewDetachedFromWindow(View ignored){cancelled.set(true);}
+        };
+        player.addOnAttachStateChangeListener(detach);
+        Context context=getApplicationContext();
+        REVIEW_EXPORTS.execute(()->{
+            File created=null;
+            try{
+                if(video)created=ReviewMovie.export(context,story,cancelled::get,progress->runOnUiThread(()->{
+                    if(!cancelled.get()&&screen==owner)movie.setText("影片產生中 "+Math.min(99,progress)+"%");
+                }));
+                else if(!cancelled.get())created=ReviewExport.image(context,page);
+            }catch(Exception ignored){}
+            File ready=created;
+            runOnUiThread(()->{
+                player.removeOnAttachStateChangeListener(detach);
+                if(cancelled.get()||screen!=owner||isFinishing()||isDestroyed()){if(ready!=null)ready.delete();return;}
+                image.setEnabled(true);movie.setEnabled(true);movie.setText("分享完整影片");
+                if(ready==null){player.sharing(false);toast(video?"影片沒有產生成功，請再試一次。":"圖片沒有產生成功，請再試一次。");return;}
+                Runnable share=()->{
+                    player.sharing(false);
+                    if(screen!=owner||isFinishing()||isDestroyed()){ready.delete();return;}
+                    try{startActivity(ReviewExport.chooser(this,ready,video?"video/mp4":"image/png",video?"分享完整回顧":"分享這段回顧"));}
+                    catch(RuntimeException failure){ready.delete();toast("無法開啟分享");}
+                };
+                if(activityForeground)share.run();else{
+                    clearPendingReviewShare();pendingReviewFile=ready;pendingReviewShare=share;
+                }
+            });
+        });
+    }
+    private void clearPendingReviewShare(){
+        if(pendingReviewFile!=null)pendingReviewFile.delete();
+        pendingReviewFile=null;pendingReviewShare=null;
+    }
+    @Override protected void onResume(){
+        super.onResume();activityForeground=true;
+        Runnable share=pendingReviewShare;
+        if(share!=null){pendingReviewShare=null;pendingReviewFile=null;share.run();}
+    }
+    @Override protected void onPause(){activityForeground=false;super.onPause();}
+    @Override protected void onDestroy(){clearPendingReviewShare();super.onDestroy();}
     private void launchReceiptCamera(){
         if(receiptScanner!=null||!RECEIPT.equals(screen.kind)||screen.receiptBusy)return;
         if(checkSelfPermission(android.Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){

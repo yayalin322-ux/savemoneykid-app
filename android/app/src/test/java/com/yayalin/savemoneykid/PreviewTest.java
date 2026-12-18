@@ -196,6 +196,7 @@ public class PreviewTest {
         a=app();a.showTab(2);click(a,"查看每週回顧");
         ReviewPlayer player=(ReviewPlayer)find(root(a),v->v instanceof ReviewPlayer);
         assertNotNull(player);assertEquals("每週回顧",player.page().headline);
+        assertNotNull(text(a,"分享完整影片"));
         snap(a,"parity-recap-cover");
         click(a,"下一段");assertEquals("記了 1 筆帳",player.page().headline);
         click(a,"下一段");assertEquals("NT$90",player.page().headline);
