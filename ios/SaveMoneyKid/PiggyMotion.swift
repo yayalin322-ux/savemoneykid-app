@@ -62,3 +62,23 @@ enum PiggyMotion: Equatable {
         }
     }
 }
+
+/// Shared, deterministic timing for the two field perches.
+enum PiggyPerchMotion {
+    struct Frame: Equatable, Codable {
+        var lift = 0.0
+        var pawLift = 0.0
+    }
+
+    static let duration = 1.12
+    static let hold: Duration = .milliseconds(1120)
+
+    static func frame(seconds: Double, animated: Bool) -> Frame {
+        guard animated, seconds < duration else { return Frame() }
+        let t = seconds.isFinite ? max(0, seconds) : 0
+        let remaining = 1 - min(1, max(0, (t - 0.12) / 0.49))
+        let wave = min(1, max(0, (t - 0.62) / 0.36))
+        let paw = wave > 0 && wave < 1 ? 9 * sin(.pi * wave) : 0
+        return Frame(lift: 18 * remaining * remaining * remaining, pawLift: paw)
+    }
+}

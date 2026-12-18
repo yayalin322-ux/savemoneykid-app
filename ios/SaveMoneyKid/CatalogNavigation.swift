@@ -76,6 +76,7 @@ private struct CatalogSearchView: View {
                         }.accessibilityLabel("清除搜尋")
                     }
                 }.frame(minHeight: 44).padding(.horizontal, 12).hardCard()
+                    .piggyFieldPerch(visible: query.isEmpty)
                 Text("搜尋已同步的商品與價格，每小時更新。")
                     .font(SMKFont.caption()).foregroundStyle(SMKColor.inkMuted)
                 if term.isEmpty {

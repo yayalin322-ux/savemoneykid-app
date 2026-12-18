@@ -89,3 +89,94 @@ struct LedgerMascotView: View {
         }
     }
 }
+
+/// Overlays the card border, but reserves space above it and never takes focus or touches.
+@MainActor
+private struct PiggyPerchedField: ViewModifier {
+    let visible: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var startedAt = Date.now
+    @State private var finished = false
+    private let edge = 68.0
+
+    private var animate: Bool {
+        !finished && !reduceMotion && UserPreferences.load().reduceAnimations != true && scenePhase == .active
+    }
+
+    func body(content: Content) -> some View {
+        content.padding(.top, edge)
+            .overlay(alignment: .topTrailing) {
+                if visible {
+                    TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !animate)) { timeline in
+                        let frame = PiggyPerchMotion.frame(seconds: timeline.date.timeIntervalSince(startedAt), animated: animate)
+                        PiggyPerchArtwork(frame: frame, edge: edge)
+                    }
+                    .frame(width: 80, height: 75)
+                    .padding(.trailing, 12)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
+            .task {
+                guard !finished else { return }
+                startedAt = .now
+                do { try await Task.sleep(for: PiggyPerchMotion.hold) } catch { return }
+                finished = true
+            }
+            .onChange(of: visible) { _, visible in
+                // Clearing a search restores the still pose, without restarting the entrance.
+                if !visible { finished = true }
+            }
+    }
+}
+
+extension View {
+    @MainActor
+    func piggyFieldPerch(visible: Bool = true) -> some View {
+        modifier(PiggyPerchedField(visible: visible))
+    }
+}
+
+@MainActor
+private struct PiggyPerchArtwork: View {
+    let frame: PiggyPerchMotion.Frame
+    let edge: Double
+    private let center = 39.0
+    private var headY: Double { edge - 24 - frame.lift }
+    private var ink: Color { Color(uiColor: .adaptive(light: 0x482B27, dark: 0x916459)) }
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Canvas { context, _ in
+                oval(in: context, x: center - 36, y: edge - 3, w: 72, h: 8, fill: SMKColor.muted)
+                let top = headY + 11
+                oval(in: context, x: center - 27, y: top, w: 56, h: edge + 3 - top,
+                     fill: Color(hex: 0xF9D0B8), stroke: 1.8)
+                var tail = Path()
+                tail.move(to: CGPoint(x: center + 20, y: headY + 19))
+                tail.addLine(to: CGPoint(x: center + 35, y: headY + 15))
+                tail.addLine(to: CGPoint(x: center + 37, y: headY + 11 - frame.pawLift / 3))
+                tail.addLine(to: CGPoint(x: center + 33, y: headY + 8 - frame.pawLift / 3))
+                context.stroke(tail, with: .color(ink), style: StrokeStyle(lineWidth: 2.1, lineCap: .round, lineJoin: .round))
+            }
+            Image("PiggyMascotFace").renderingMode(.original).resizable().scaledToFit()
+                .frame(width: 55, height: 45).position(x: center, y: headY)
+            Image("PiggyMascotCoin").renderingMode(.original).resizable().scaledToFit()
+                .frame(width: 13, height: 13).position(x: center, y: headY - 27)
+            Canvas { context, _ in
+                let y = edge - 6 - frame.lift * 0.4
+                let paw = Color(hex: 0xE89483)
+                oval(in: context, x: center - 21, y: y, w: 14, h: 11, fill: paw, stroke: 1.7)
+                oval(in: context, x: center + 8, y: y - frame.pawLift, w: 15, h: 11, fill: paw, stroke: 1.7)
+            }
+        }
+    }
+
+    private func oval(in context: GraphicsContext, x: Double, y: Double, w: Double, h: Double,
+                      fill: Color, stroke: Double = 0) {
+        let shape = Path(ellipseIn: CGRect(x: x, y: y, width: w, height: h))
+        context.fill(shape, with: .color(fill))
+        if stroke > 0 { context.stroke(shape, with: .color(ink), lineWidth: stroke) }
+    }
+}

@@ -57,3 +57,23 @@ final class PiggyMotionTests: XCTestCase {
         XCTAssertNotEqual(seated, PiggyMotion.seated.frame(seconds: 0, reduceMotion: false))
     }
 }
+
+final class PiggyPerchTests: XCTestCase {
+    func testEntranceLandsThenOnePawLiftsAndReturnsToRest() {
+        XCTAssertEqual(PiggyPerchMotion.frame(seconds: 0, animated: true).lift, 18)
+        let middle = PiggyPerchMotion.frame(seconds: 0.35, animated: true)
+        XCTAssertGreaterThan(middle.lift, 0)
+        XCTAssertLessThan(middle.lift, 18)
+        XCTAssertEqual(PiggyPerchMotion.frame(seconds: 0.61, animated: true), .init())
+        XCTAssertEqual(PiggyPerchMotion.frame(seconds: 0.80, animated: true).pawLift, 9, accuracy: 0.0001)
+        XCTAssertEqual(PiggyPerchMotion.frame(seconds: 0.99, animated: true), .init())
+    }
+
+    func testReducedMotionNeverMovesAndCompletedMotionDoesNotLoop() {
+        for seconds in [0, 0.35, 0.80, 1.12, 600] {
+            XCTAssertEqual(PiggyPerchMotion.frame(seconds: seconds, animated: false), .init())
+        }
+        XCTAssertEqual(PiggyPerchMotion.frame(seconds: PiggyPerchMotion.duration, animated: true), .init())
+        XCTAssertEqual(PiggyPerchMotion.frame(seconds: 600, animated: true), .init())
+    }
+}

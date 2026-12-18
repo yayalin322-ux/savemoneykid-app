@@ -47,20 +47,28 @@ struct ExpenseEditor: View {
     }
     private var canSave: Bool { store.readState.allowsWrites && Expense.validAmount(amount) != nil && category != nil && note.count <= 120 }
 
+    private var amountField: some View {
+        HStack(spacing: 10) {
+            Text("NT$").font(SMKFont.heading(15))
+            TextField("金額", text: $amount)
+                .font(SMKFont.title(30))
+                .keyboardType(.numberPad)
+                .focused($amountFocused)
+                .accessibilityLabel("金額，台幣整數")
+        }
+        .padding(12).hardCard()
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     VStack(alignment: .leading, spacing: 12) {
-                        HStack(spacing: 10) {
-                            Text("NT$").font(SMKFont.heading(15))
-                            TextField("金額", text: $amount)
-                                .font(SMKFont.title(30))
-                                .keyboardType(.numberPad)
-                                .focused($amountFocused)
-                                .accessibilityLabel("金額，台幣整數")
+                        if isEdit || draft.isRepeat {
+                            amountField
+                        } else {
+                            amountField.piggyFieldPerch()
                         }
-                        .padding(12).hardCard()
                         if !amount.isEmpty && Expense.validAmount(amount) == nil {
                             Text("請輸入 1 到 999,999,999 元的整數。")
                                 .font(SMKFont.caption()).foregroundStyle(SMKColor.coral)
