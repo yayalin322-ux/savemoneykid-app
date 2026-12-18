@@ -97,7 +97,7 @@ public class MainActivity extends AppCompatActivity {
     private Expense editingDraft;
     private static final String[] TAB_NAMES={"首頁","逛好康","記帳","設定"};
     private static final int[] TAB_ICONS={R.drawable.smk_nav_home,R.drawable.smk_nav_bag,R.drawable.smk_nav_book,R.drawable.smk_nav_tools};
-    private static final String HOME="home", DEALS="deals", LEDGER="ledger", TOOLS="tools", ADD="add", MONTH="month", SEARCH="search", CART="cart", DETAIL="detail", TOPIC="topic", OFFER="offer", PREF="pref", INTRO="intro", ALERTS="alerts", CONSENT="consent", LEGAL="legal";
+    private static final String HOME="home", DEALS="deals", LEDGER="ledger", TOOLS="tools", ADD="add", MONTH="month", SEARCH="search", CART="cart", DETAIL="detail", TOPIC="topic", OFFER="offer", PREF="pref", INTRO="intro", ALERTS="alerts", CONSENT="consent", LEGAL="legal", RECEIPT="receipt";
     private static final int PEACH=0xFFFBE4DC;
     private final ArrayList<Screen> stack=new ArrayList<>();
     private Screen screen=new Screen(HOME);
@@ -114,7 +114,9 @@ public class MainActivity extends AppCompatActivity {
         String prefGoal="", prefBudget="";
         int cat, sort, scroll, shown, offerMonth, offerDay;
         long expenseId;
-        boolean lowOnly, focus;
+        boolean lowOnly, focus, receiptBusy, receiptByItems;
+        ReceiptQr receipt;
+        String receiptMessage;
         Screen(String kind){this.kind=kind;}
     }
     private int currentTab = 0;
@@ -133,6 +135,8 @@ public class MainActivity extends AppCompatActivity {
     private static final int REQ_EXPORT_THEME = 1002;
     private static final int REQ_IMPORT_THEME = 1003;
     private static final int REQ_WIDGET_PHOTO = 1004;
+    private static final int REQ_RECEIPT_PHOTO = 1005, REQ_RECEIPT_CAMERA=1006;
+    private static final java.util.concurrent.Executor RECEIPT_QUEUE=java.util.concurrent.Executors.newSingleThreadExecutor();
     private static final java.util.concurrent.Executor WIDGET_IMAGE_QUEUE=java.util.concurrent.Executors.newSingleThreadExecutor();
 
     // 主題檔大小上限（純文字 JSON，正常不到 1 KB）
@@ -307,6 +311,7 @@ public class MainActivity extends AppCompatActivity {
             case LEDGER: barTitle.setText("記帳");panel=buildLedger();break;
             case ADD: barTitle.setText(screen.expenseId>0?"編輯支出":"記一筆");panel=buildAdd();break;
             case MONTH: barTitle.setText("月總覽");panel=buildOverview();break;
+            case RECEIPT: barTitle.setText("掃描紙本發票");panel=buildReceipt();break;
             case TOOLS: barTitle.setText("設定");panel=buildTools();break;
             case CONSENT: barTitle.setText("開始之前");panel=buildConsent();break;
             case LEGAL: barTitle.setText("terms".equals(screen.legal)?"服務條款":"隱私權政策");panel=buildLegal();break;
@@ -533,7 +538,7 @@ public class MainActivity extends AppCompatActivity {
         String date = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(entryDate.getTime());
         long now = System.currentTimeMillis();
         Expense e=new Expense(now, date, amount, selectedCat, noteInput.getText().toString().trim(), now);
-        if(screen.expenseId>0&&editingDraft!=null){e.id=editingDraft.id;e.createdAt=editingDraft.createdAt;}
+        if(screen.expenseId>0&&editingDraft!=null){e.id=editingDraft.id;e.createdAt=editingDraft.createdAt;e.localReceiptId=editingDraft.localReceiptId;}
         if(!store.put(e)){toast("這筆記帳沒有存成功，請再試一次");return;}
         toast(screen.expenseId>0?"已儲存修改":"已記下來了");
         editingDraft=null;
@@ -1214,9 +1219,18 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if(requestCode==REQ_RECEIPT_CAMERA){
+            File photo=receiptCaptureFile();
+            Uri uri=receiptCameraUri(photo);
+            revokeUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            if(resultCode==RESULT_OK&&RECEIPT.equals(screen.kind)&&photo.isFile()) scanReceipt(uri,photo);
+            else photo.delete();
+            return;
+        }
         if (resultCode != RESULT_OK || data == null) return;
         Uri uri = data.getData();
         if (uri == null) return;
+        if(requestCode==REQ_RECEIPT_PHOTO){if(RECEIPT.equals(screen.kind))scanReceipt(uri,null);return;}
         if(requestCode==REQ_WIDGET_PHOTO){
             android.content.Context app=getApplicationContext();
             WIDGET_IMAGE_QUEUE.execute(()->{
@@ -1477,8 +1491,89 @@ public class MainActivity extends AppCompatActivity {
         ScrollView s=page();LinearLayout p=column(s);
         addWithMargin(p,heading("我的記帳",26),0,3);addWithMargin(p,caption("本機帳本，不用登入。"),0,12);
         LinearLayout b=row();weight(b,action("＋ 記一筆",YELLOW,()->beginEntry(null,false)));hspace(b,8);weight(b,action("看月總覽",CARD,this::monthNow));addWithMargin(p,b,0,16);
+        addWithMargin(p,action("掃描紙本發票",CARD,()->open(new Screen(RECEIPT))),0,14);
         section(p,"最近紀錄",null,CARD,null);List<Expense> all=store.all();if(all.isEmpty())p.addView(caption("還沒有紀錄，先記下今天的第一筆。"));else p.addView(caption("點選一筆就能編輯或刪除。"));
         for(int i=0;i<Math.min(30,all.size());i++)p.addView(entryRow(all.get(i),true));return s;
+    }
+    private File receiptCaptureFile(){return new File(new File(getCacheDir(),"receipt-camera"),"pending.jpg");}
+    private Uri receiptCameraUri(File photo){return androidx.core.content.FileProvider.getUriForFile(this,getPackageName()+".share",photo);}
+    private void launchReceiptCamera(){
+        File photo=receiptCaptureFile();File dir=photo.getParentFile();
+        if((!dir.isDirectory()&&!dir.mkdirs())||(photo.exists()&&!photo.delete())){
+            screen.receiptMessage="相機暫時無法使用，可以改選相簿。";renderHere();return;
+        }
+        Uri uri=receiptCameraUri(photo);
+        Intent camera=new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).putExtra(android.provider.MediaStore.EXTRA_OUTPUT,uri);
+        camera.setClipData(android.content.ClipData.newRawUri("紙本發票",uri));
+        camera.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        try{startActivityForResult(camera,REQ_RECEIPT_CAMERA);}catch(android.content.ActivityNotFoundException|SecurityException ignored){
+            photo.delete();screen.receiptMessage="相機暫時無法使用，可以改選相簿。";renderHere();
+        }
+    }
+    private void chooseReceiptPhoto(){
+        Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
+        try{startActivityForResult(pick,REQ_RECEIPT_PHOTO);}catch(android.content.ActivityNotFoundException ignored){toast("無法開啟選圖介面");}
+    }
+    private void scanReceipt(Uri uri,File temp){
+        Screen owner=screen;
+        if(owner.receiptBusy){if(temp!=null)temp.delete();return;}
+        owner.receipt=null;owner.receiptMessage=null;owner.receiptBusy=true;renderHere();
+        RECEIPT_QUEUE.execute(()->{
+            ReceiptQr result=null;
+            try{result=ReceiptPhoto.decode(getContentResolver(),uri);}catch(Exception ignored){ }
+            finally{if(temp!=null)temp.delete();}
+            ReceiptQr decoded=result;
+            runOnUiThread(()->{
+                if(isFinishing()||isDestroyed()||screen!=owner)return;
+                owner.receiptBusy=false;owner.receipt=decoded;owner.receiptByItems=decoded!=null&&decoded.complete;
+                owner.receiptMessage=decoded==null?"無法辨識，請讓同一張發票的兩個 QR Code 都清楚入鏡。":null;renderHere();
+            });
+        });
+    }
+    private View buildReceipt(){
+        ScrollView scroll=page();LinearLayout column=column(scroll);Screen route=screen;
+        addWithMargin(column,heading("紙本發票記帳",24),0,8);
+        addWithMargin(column,caption("同一張台灣紙本電子發票的兩個 QR Code 要一起入鏡。這個 App 在手機上辨識，不會上傳照片。"),0,12);
+        if(route.receiptMessage!=null)addWithMargin(column,banner(route.receiptMessage),0,10);
+        if(route.receiptBusy){addWithMargin(column,caption("正在讀取照片中的 QR Code…"),0,9);return scroll;}
+        ReceiptQr receipt=route.receipt;
+        if(receipt==null){
+            addWithMargin(column,action("用相機拍發票",YELLOW,this::launchReceiptCamera),0,9);
+            addWithMargin(column,action("從相簿選發票",CARD,this::chooseReceiptPhoto),0,9);
+            return scroll;
+        }
+        LinearLayout total=hard(CARD,14);total.addView(caption("發票總額"));
+        addWithMargin(total,heading(money(receipt.total),25),3,4);total.addView(caption(receipt.number+" · "+receipt.date));
+        if(!receipt.complete)addWithMargin(total,caption("讀到 "+receipt.items.size()+" / "+receipt.expectedCount+" 項；品項不完整或合計不符，只能記總額。"),4,0);
+        addWithMargin(column,total,0,13);
+        if(receipt.complete){
+            LinearLayout modes=row();
+            weight(modes,action("逐項分類",route.receiptByItems?YELLOW:CARD,()->{route.receiptByItems=true;renderHere();}));hspace(modes,8);
+            weight(modes,action("整張分類",route.receiptByItems?CARD:YELLOW,()->{route.receiptByItems=false;renderHere();}));
+            addWithMargin(column,modes,0,10);
+        }
+        List<Spinner> selected=new ArrayList<>();
+        String[] choices=new String[CATS.length+1];choices[0]="選分類";System.arraycopy(CATS,0,choices,1,CATS.length);
+        int count=route.receiptByItems?receipt.items.size():1;
+        for(int i=0;i<count;i++){
+            ReceiptQr.Item item=route.receiptByItems?receipt.items.get(i):null;
+            LinearLayout card=hard(CARD,12);card.addView(heading(item==null?"整張分類":item.name,16));
+            if(item!=null)addWithMargin(card,caption(money(item.amount)),3,2);
+            Spinner category=spinner(choices,0);category.setContentDescription(item==null?"整張發票分類":item.name+" 分類");
+            card.addView(category);selected.add(category);addWithMargin(column,card,0,10);
+        }
+        addWithMargin(column,caption("逐項和整張只能擇一，按下確認才會入帳。"),0,8);
+        addWithMargin(column,action("確認入帳 "+money(receipt.total),YELLOW,()->{
+            List<String> categories=new ArrayList<>();
+            for(Spinner field:selected){int choice=field.getSelectedItemPosition();if(choice<1){toast("請先確認分類");return;}categories.add(choices[choice]);}
+            switch(store.saveReceipt(receipt,route.receiptByItems,categories)){
+                case SAVED: route.receipt=null;route.receiptMessage="已入帳 "+count+" 筆，合計 "+money(receipt.total)+"。";renderHere();break;
+                case DUPLICATE:toast("這張發票已入帳，沒有重複記帳。");break;
+                default:toast("未能儲存，沒有加入任何品項。");break;
+            }
+        }),0,8);
+        addWithMargin(column,action("重新掃描發票",CARD,()->{route.receipt=null;route.receiptMessage=null;renderHere();}),0,10);
+        return scroll;
     }
     private boolean questionScreen(){return INTRO.equals(screen.kind)||PREF.equals(screen.kind)||CONSENT.equals(screen.kind);}
     private Screen newPreferences(){Screen next=new Screen(PREF);next.prefGoal=goal();next.prefCats=preferredMask();next.prefBudget=budget()>0?Integer.toString(budget()):"";return next;}

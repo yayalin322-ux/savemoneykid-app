@@ -16,6 +16,7 @@ import org.robolectric.annotation.Config;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=33)
+@org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 public class ReceiptQrTest {
     static JSONArray examples() throws Exception {
         try (InputStream source=ReceiptQrTest.class.getResourceAsStream("/mof-qr-examples.json");
@@ -53,5 +54,38 @@ public class ReceiptQrTest {
         assertThrows(IllegalArgumentException.class,()->ReceiptQr.fromOneFrame(Arrays.asList(left,right,right)));
         assertThrows(IllegalArgumentException.class,()->ReceiptQr.fromOneFrame(Arrays.asList(left,wrongRow)));
         assertTrue(ReceiptQr.fromOneFrame(Arrays.asList(right,left)).complete);
+    }
+    @Test public void atomicPostingHandlesDuplicateAndCorruptLedger() throws Exception {
+        JSONObject q=examples().getJSONObject(1);ReceiptQr full=ReceiptQr.parse(q.getString("left"),q.getString("right"));
+        java.io.File dir=java.nio.file.Files.createTempDirectory("expense-receipt-test").toFile();
+        ExpenseStore store=new ExpenseStore(dir);
+        assertEquals(ExpenseStore.Post.INVALID,store.saveReceipt(full,true,Collections.singletonList("購物")));
+        assertEquals(0,store.all().size());
+        assertEquals(ExpenseStore.Post.SAVED,store.saveReceipt(full,true,Arrays.asList("購物","購物","飲料")));
+        ExpenseStore reopened=new ExpenseStore(dir);
+        assertEquals(3,reopened.all().size());assertEquals(340,ExpenseStore.total(reopened.all()),0);
+        assertEquals(ExpenseStore.Post.DUPLICATE,reopened.saveReceipt(full,false,Collections.singletonList("購物")));
+        java.io.File damaged=new java.io.File(dir,"expenses.json");
+        java.nio.file.Files.write(damaged.toPath(),"invalid-json".getBytes(StandardCharsets.UTF_8));
+        assertEquals(ExpenseStore.Post.UNAVAILABLE,new ExpenseStore(dir).saveReceipt(full,false,Collections.singletonList("購物")));
+        assertEquals("invalid-json",new String(java.nio.file.Files.readAllBytes(damaged.toPath()),StandardCharsets.UTF_8));
+    }
+    @Test public void decodesTwoActualQrRasterImagesInOneSyntheticPhoto() throws Exception {
+        JSONObject q=examples().getJSONObject(1);
+        android.graphics.Bitmap synthetic=android.graphics.Bitmap.createBitmap(660,380,android.graphics.Bitmap.Config.ARGB_8888);
+        synthetic.eraseColor(android.graphics.Color.WHITE);
+        String[] values={q.getString("left"),q.getString("right")};
+        java.util.Map<com.google.zxing.EncodeHintType,Object> hints=new java.util.EnumMap<>(com.google.zxing.EncodeHintType.class);
+        hints.put(com.google.zxing.EncodeHintType.CHARACTER_SET,"UTF-8");
+        com.google.zxing.qrcode.QRCodeWriter writer=new com.google.zxing.qrcode.QRCodeWriter();
+        for(int index=0;index<2;index++){
+            com.google.zxing.common.BitMatrix pattern=writer.encode(values[index],com.google.zxing.BarcodeFormat.QR_CODE,240,240,hints);
+            int[] pix=new int[240*240];
+            for(int y=0;y<240;y++)for(int x=0;x<240;x++)pix[y*240+x]=pattern.get(x,y)?android.graphics.Color.BLACK:android.graphics.Color.WHITE;
+            synthetic.setPixels(pix,0,240,60+index*300,70,240,240);
+        }
+        assertEquals(340,ReceiptPhoto.decode(synthetic).total);
+        assertTrue(ReceiptPhoto.decode(synthetic).complete);
+        synthetic.recycle();
     }
 }

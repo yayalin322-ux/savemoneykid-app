@@ -18,6 +18,7 @@ import java.util.List;
 public class ExpenseStore {
 
     private final File file;
+    private boolean readable=true;
     private final List<Expense> items = new ArrayList<>();
 
     public ExpenseStore(File dir) {
@@ -37,11 +38,13 @@ public class ExpenseStore {
             JSONArray arr = new JSONArray(new String(buf, StandardCharsets.UTF_8));
             for (int i = 0; i < arr.length(); i++) items.add(Expense.fromJson(arr.getJSONObject(i)));
         } catch (Exception ignored) {
-            // 檔案損毀時從空開始，避免整個 App 閃退
+            items.clear();
+            readable=false; // Never replace malformed source data with a new ledger.
         }
     }
 
     private boolean save() {
+        if(!readable)return false;
         android.util.AtomicFile atomic=new android.util.AtomicFile(file);
         FileOutputStream out=null;
         try {
@@ -56,6 +59,31 @@ public class ExpenseStore {
     }
     public synchronized boolean remove(long id) {
         for(int i=0;i<items.size();i++)if(items.get(i).id==id){Expense old=items.remove(i);if(save())return true;items.add(i,old);return false;}return false;
+    }
+
+    enum Post { SAVED, DUPLICATE, INVALID, UNAVAILABLE }
+    synchronized Post saveReceipt(ReceiptQr receipt, boolean byItems, List<String> categories) {
+        if(!readable)return Post.UNAVAILABLE;
+        if(receipt==null||categories==null||receipt.total<=0||receipt.localDuplicateId.isEmpty())return Post.INVALID;
+        int size=byItems?receipt.items.size():1;
+        if(size<=0||categories.size()!=size||(byItems&&!receipt.complete))return Post.INVALID;
+        for(String cat:categories)if(cat==null||!java.util.Arrays.asList(MainActivity.CATS).contains(cat))return Post.INVALID;
+        java.util.HashSet<Long> ids=new java.util.HashSet<>();
+        for(Expense e:items){
+            if(receipt.localDuplicateId.equals(e.localReceiptId))return Post.DUPLICATE;
+            ids.add(e.id);
+        }
+        int previous=items.size();long stamp=System.currentTimeMillis(),id=stamp;
+        for(int i=0;i<size;i++){
+            while(ids.contains(id))id++;
+            ReceiptQr.Item line=byItems?receipt.items.get(i):null;
+            String name=line==null?"紙本發票":line.name;
+            if(name.codePointCount(0,name.length())>120)name=name.substring(0,name.offsetByCodePoints(0,120));
+            Expense e=new Expense(id,receipt.date.toString(),line==null?receipt.total:line.amount,categories.get(i),name,stamp);
+            e.localReceiptId=receipt.localDuplicateId;items.add(e);ids.add(id++);
+        }
+        if(save())return Post.SAVED;
+        items.subList(previous,items.size()).clear();return Post.UNAVAILABLE;
     }
 
     /** 全部紀錄，新的在前。 */

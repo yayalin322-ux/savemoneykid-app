@@ -7,6 +7,7 @@ public class Expense {
     public double amount;    // 新台幣
     public String cat;       // 分類（見 MainActivity.CATS）
     public String note;      // 備註，可空字串
+    String localReceiptId; // optional; never part of a share or at-rest cloud payload
     public long createdAt;   // 建立時間戳
 
     public Expense(long id, String date, double amount, String cat, String note, long createdAt) {
@@ -26,16 +27,19 @@ public class Expense {
         o.put("cat", cat);
         o.put("note", note);
         o.put("createdAt", createdAt);
+        if(localReceiptId!=null)o.put("localReceiptId",localReceiptId);
         return o;
     }
 
     public static Expense fromJson(org.json.JSONObject o) {
-        return new Expense(
+        Expense expense=new Expense(
                 o.optLong("id"),
                 o.optString("date"),
                 o.optDouble("amount"),
                 o.optString("cat"),
                 o.optString("note"),
                 o.optLong("createdAt"));
+        expense.localReceiptId=o.optString("localReceiptId",null);
+        return expense;
     }
 }
