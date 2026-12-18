@@ -2905,8 +2905,11 @@ public class MainActivity extends AppCompatActivity {
         ScrollView s=page();LinearLayout p=column(s);
         addWithMargin(p,banner(live()?"購物車只存本機，金額是酷澎同步價，不會向商家下單。":"購物車只存本機，金額為範例，不會向商家下單。"),0,12);
         if(cart.isEmpty()){
-            LinearLayout empty=hard(palette.card,17);empty.addView(heading("購物車是空的",21));addWithMargin(empty,caption(live()?"到商品詳情就能把商品加進來。":"到商品詳情就能把範例商品加進來。"),3,10);empty.addView(action("逛好康",palette.yellow,()->showTab(1)));p.addView(empty);return s;
+            LinearLayout empty=hard(palette.card,17);empty.addView(heading("購物車是空的",21));addWithMargin(empty,caption(live()?"到商品詳情就能把商品加進來。":"到商品詳情就能把範例商品加進來。"),3,10);empty.addView(action("逛好康",palette.yellow,()->showTab(1)));p.addView(empty);addCartPriceNotice(p);return s;
         }
+        boolean hasVisible=false;for(String key:cart.keySet())if(Catalog.byId(key)!=null){hasVisible=true;break;}
+        if(hasVisible)addWithMargin(p,caption("左滑商品可以移除。"),0,8);
+        else addWithMargin(p,caption("商品資料尚未取得，購物車中的品項仍保留在這支手機。"),0,8);
         long subtotal=0;
         for(String key:new ArrayList<>(cart.keySet())){
             Catalog.Product pr=Catalog.byId(key);if(pr==null)continue;int qty=cart.get(key);subtotal+=(long)pr.price*qty;
@@ -2917,10 +2920,20 @@ public class MainActivity extends AppCompatActivity {
             TextView plus=action("＋",palette.card,()->{setCart(pr,qty+1);renderHere();});plus.setEnabled(qty<99);plus.setAlpha(qty<99?1f:.45f);plus.setContentDescription("增加 "+pr.name+" 數量");ctr.addView(plus,new LinearLayout.LayoutParams(dp(48),-2));
             weight(ctr,new View(this));TextView remove=action("移除",palette.cream,()->{setCart(pr,0);renderHere();});remove.setContentDescription("移除 "+pr.name);ctr.addView(remove);addWithMargin(line,ctr,8,0);
             if(Sync.isTest()&&!live()){int cash=target(pr);addWithMargin(line,action(cash>0?"目標價 "+money(cash)+" · 試設":"設定目標價 · 試設",palette.card,()->editTarget(pr)),6,0);}
-            addWithMargin(p,line,0,9);
+            TextView swipe=heading("移除",15);swipe.setTextColor(0xFFFFFFFF);swipe.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+            swipe.setPadding(dp(12),0,dp(20),0);swipe.setBackground(shape(palette.accent,palette.accent,14));
+            addWithMargin(p,new SwipeRemoveRow(this,swipe,line,()->{setCart(pr,0);renderHere();}),0,9);
         }
-        LinearLayout t=hard(palette.peach,14);t.addView(heading(live()?"小計":"範例小計",17));t.addView(label(money(subtotal),29,palette.accent,Typeface.BOLD));addWithMargin(p,t,2,10);
-        TextView none=action("商家結帳尚未開放",palette.cream,null);none.setEnabled(false);none.setTextColor(palette.muted);p.addView(none);return s;
+        if(hasVisible){
+            LinearLayout t=hard(palette.peach,14);t.addView(heading(live()?"小計":"範例小計",17));t.addView(label(money(subtotal),29,palette.accent,Typeface.BOLD));
+            t.addView(caption(live()?"按同步價格與數量估算，並非結帳金額。購買時請在商品詳情點「前往購買」。":"範例金額不代表實際售價或結帳金額。"));addWithMargin(p,t,2,10);
+        }
+        addCartPriceNotice(p);return s;
+    }
+    private void addCartPriceNotice(LinearLayout list){
+        LinearLayout notice=hard(palette.card,14);notice.addView(heading("降價通知",16));
+        addWithMargin(notice,caption("購物車和逛過的商品降價時，可由這支手機發送通知。可在「設定」關閉。"),4,0);
+        addWithMargin(list,notice,2,14);
     }
     private void shareProductLink(Catalog.Product product) {
         String link = product.shareUrl();

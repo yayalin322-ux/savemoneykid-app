@@ -4,6 +4,7 @@ import android.content.Intent;
 import android.os.Looper;
 import android.graphics.Bitmap;
 import android.view.View;
+import android.view.MotionEvent;
 import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.ScrollView;
@@ -347,6 +348,28 @@ public class PreviewTest {
         MainActivity relaunch=app();clickUp(exactDesc(relaunch,"購物車，1 件"));assertNotNull(text(relaunch,"NT$408"));
         clickUp(exactDesc(relaunch,"移除 "+title));assertNotNull(text(relaunch,"購物車是空的"));
         clickUp(exactDesc(relaunch,"搜尋商品"));assertNotNull(text(relaunch,"隨行杯"));click(relaunch,"清除");assertNull(text(relaunch,"隨行杯"));
+    }
+    @Test public void cartSwipeRequiresALeftwardThresholdAndKeepsAPersistentEmptyCart() throws Exception {
+        MainActivity a=app();skip(a);openProductByName(a,Catalog.byId("demo-3").name);
+        click(a,"加入購物車");clickUp(exactDesc(a,"購物車，1 件"));snap(a,"cart-swipe-ready");
+        SwipeRemoveRow row=(SwipeRemoveRow)find(root(a),v->v instanceof SwipeRemoveRow);assertNotNull(row);
+        float d=a.getResources().getDisplayMetrics().density;float x=row.getWidth()-90*d,y=27*d;
+        touch(row,MotionEvent.ACTION_DOWN,x,y);touch(row,MotionEvent.ACTION_MOVE,x-36*d,y+2*d);
+        assertTrue(row.getChildAt(1).getTranslationX()<0);touch(row,MotionEvent.ACTION_UP,x-36*d,y+2*d);
+        assertEquals(0,row.getChildAt(1).getTranslationX(),.01);assertNull(text(a,"購物車是空的"));
+        touch(row,MotionEvent.ACTION_DOWN,x,y);touch(row,MotionEvent.ACTION_MOVE,x-10*d,y+75*d);
+        touch(row,MotionEvent.ACTION_MOVE,x-110*d,y+80*d);touch(row,MotionEvent.ACTION_UP,x-110*d,y+80*d);
+        assertNull(text(a,"購物車是空的"));
+        touch(row,MotionEvent.ACTION_DOWN,x,y);touch(row,MotionEvent.ACTION_MOVE,x-110*d,y+2*d);
+        snap(a,"cart-swipe-reveal");touch(row,MotionEvent.ACTION_CANCEL,x-110*d,y+2*d);assertNull(text(a,"購物車是空的"));
+        touch(row,MotionEvent.ACTION_DOWN,x,y);touch(row,MotionEvent.ACTION_MOVE,x-106*d,y+2*d);
+        touch(row,MotionEvent.ACTION_UP,x-106*d,y+2*d);assertNotNull(text(a,"購物車是空的"));
+        MainActivity b=app();skip(b);clickUp(exactDesc(b,"購物車"));assertNotNull(text(b,"購物車是空的"));
+        assertNotNull(text(b,"降價通知"));
+    }
+    private static void touch(View row,int action,float x,float y){
+        long now=android.os.SystemClock.uptimeMillis();MotionEvent event=MotionEvent.obtain(now,now,action,x,y,0);
+        try{row.dispatchTouchEvent(event);}finally{event.recycle();}
     }
     @Test public void detailPagesDoNotRepeatAndEnd()throws Exception{
         MainActivity a=app();skip(a);Catalog.Product pr=Catalog.byId("demo-3");openProductByName(a,pr.name);
