@@ -134,6 +134,29 @@ public class PreviewTest {
         assertEquals("午餐",e.cat);assertEquals("便當",e.subcategory);assertTrue(e.spentAt>0);
         assertEquals(e.date,java.time.Instant.ofEpochMilli(e.spentAt).atZone(SiteEvents.TAIPEI).toLocalDate().toString());
     }
+    @Test public void oneHandLedgerTapAndOutsideCancel()throws Exception {
+        MainActivity a=app();skip(a);a.showTab(2);
+        assertNotNull(text(a,"滑一下，記一筆"));
+        EditText amount=(EditText)exactDesc(a,"手勢記帳金額，台幣整數");
+        amount.setText("68");snap(a,"parity-quick-entry");
+        View dial=exactDesc(a,"十位 6");assertNotNull(dial);
+        long dialDown=android.os.SystemClock.uptimeMillis();
+        android.view.MotionEvent dialTouch=android.view.MotionEvent.obtain(dialDown,dialDown,0,dial.getWidth()/2f,dial.getHeight()/2f,0);
+        assertTrue(dial.dispatchTouchEvent(dialTouch));dialTouch.recycle();
+        snap(a,"parity-quick-digit-fan");
+        dialTouch=android.view.MotionEvent.obtain(dialDown,dialDown+10,3,0,0,0);dial.dispatchTouchEvent(dialTouch);dialTouch.recycle();
+        assertEquals("68",amount.getText().toString());
+        View chip=exactDesc(a,"手勢記帳 午餐");assertNotNull(chip);
+        long down=android.os.SystemClock.uptimeMillis();float x=chip.getWidth()/2f,y=chip.getHeight()/2f;
+        android.view.MotionEvent event=android.view.MotionEvent.obtain(down,down,0,x,y,0);assertTrue(chip.dispatchTouchEvent(event));event.recycle();
+        RadialEntryFan fan=(RadialEntryFan)find(root(a),v->v instanceof RadialEntryFan);assertNotNull(fan);assertEquals(View.VISIBLE,fan.getVisibility());
+        snap(a,"parity-quick-category-fan");
+        event=android.view.MotionEvent.obtain(down,down+10,2,x-1200,y,0);chip.dispatchTouchEvent(event);event.recycle();
+        event=android.view.MotionEvent.obtain(down,down+20,1,x-1200,y,0);chip.dispatchTouchEvent(event);event.recycle();
+        assertTrue(new ExpenseStore(a.getFilesDir()).all().isEmpty());
+        clickUp(chip);assertEquals(1,new ExpenseStore(a.getFilesDir()).all().size());
+        assertNotNull(text(a,"已存 NT$68 · 午餐"));
+    }
     @Test public void currentLedgerRendersWeekMonthYearWithAccessibleChart()throws Exception {
         MainActivity a=app();skip(a);click(a,"＋ 記一筆");setAmount(a,"125");click(a,"午餐");click(a,"儲存這一筆");
         click(a,"看月總覽");assertNotNull(text(a,"每日支出"));

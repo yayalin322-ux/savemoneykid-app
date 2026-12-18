@@ -112,7 +112,7 @@ public class MainActivity extends AppCompatActivity {
         String kind, id="", query="", draftAmount, draftNote, draftCategory, draftSubcategory, legal="privacy";
         long draftDate;
         int prefStep, prefCats;
-        String prefGoal="", prefBudget="";
+        String prefGoal="", prefBudget="", quickAmount="", quickSaved;
         int cat, sort, scroll, shown, offerMonth, offerDay, statsOffset;
         LedgerStats.Period statsPeriod=LedgerStats.Period.MONTH;
         long expenseId;
@@ -1565,8 +1565,116 @@ public class MainActivity extends AppCompatActivity {
         addWithMargin(p,heading("我的記帳",26),0,3);addWithMargin(p,caption("本機帳本，不用登入。"),0,12);
         LinearLayout b=row();weight(b,action("＋ 記一筆",YELLOW,()->beginEntry(null,false)));hspace(b,8);weight(b,action("看月總覽",CARD,this::monthNow));addWithMargin(p,b,0,16);
         addWithMargin(p,action("掃描紙本發票",CARD,()->open(new Screen(RECEIPT))),0,14);
+        addWithMargin(p,quickLedger(),0,13);
         section(p,"最近紀錄",null,CARD,null);List<Expense> all=store.all();if(all.isEmpty())p.addView(caption("還沒有紀錄，先記下今天的第一筆。"));else p.addView(caption("點選一筆就能編輯或刪除。"));
         for(int i=0;i<Math.min(30,all.size());i++)p.addView(entryRow(all.get(i),true));return s;
+    }
+    private static final String[] PLACES={"千位","百位","十位","個位"};
+    private static final int[] POWERS={1000,100,10,1};
+    private static final String[] DIGITS={"0","1","2","3","4","5","6","7","8","9"};
+    private static int quickValue(String text){
+        if(!text.matches("[0-9]{1,9}"))return 0;
+        return Integer.parseInt(text);
+    }
+    private View quickLedger(){
+        FrameLayout layer=new FrameLayout(this);
+        LinearLayout face=hard(CARD,15);layer.addView(face,new FrameLayout.LayoutParams(-1,-2));
+        RadialEntryFan fan=new RadialEntryFan(this,CARD,INK,ACCENT,YELLOW);
+        layer.addView(fan,new FrameLayout.LayoutParams(-1,-1));
+        addWithMargin(face,heading("滑一下，記一筆",17),0,8);
+        EditText amount=new EditText(this);
+        amount.setSingleLine(true);amount.setTextSize(20);amount.setTextColor(INK);
+        amount.setInputType(InputType.TYPE_CLASS_NUMBER);
+        amount.setFilters(new InputFilter[]{new InputFilter.LengthFilter(9)});
+        amount.setBackground(shape(CREAM,BORDER,11));amount.setPadding(dp(12),0,dp(12),0);amount.setMinHeight(dp(48));
+        amount.setHint("NT$ 金額");amount.setContentDescription("手勢記帳金額，台幣整數");amount.setText(screen.quickAmount);
+        addWithMargin(face,amount,0,7);
+        TextView result=caption(screen.quickSaved==null?"":screen.quickSaved);
+        TextView[] dials=new TextView[4];LinearLayout number=row();
+        java.util.function.BiConsumer<Integer,Integer> setDigit=(which,digit)->{
+            int previous=quickValue(amount.getText().toString());
+            if(previous>9999){result.setText("超過 9,999 元請直接輸入。");return;}
+            int place=POWERS[which];int next=previous+(digit-previous/place%10)*place;
+            amount.setText(next==0?"":Integer.toString(next));
+        };
+        for(int i=0;i<4;i++){
+            int place=i;TextView button=action("",CREAM,()->new AlertDialog.Builder(this).setTitle(PLACES[place])
+                .setItems(DIGITS,(d,index)->setDigit.accept(place,index)).setNegativeButton("取消",null).show());
+            dials[i]=button;weight(number,button);if(i<3)hspace(number,6);
+            bindFan(button,face,fan,DIGITS,PLACES[place],null,true,index->{if(index>=0)setDigit.accept(place,index);});
+        }
+        Runnable updateDigits=()->{
+            int n=quickValue(amount.getText().toString());
+            for(int j=0;j<4;j++){
+                String digit=n>9999?"–":Integer.toString(n/POWERS[j]%10);
+                dials[j].setText(digit+" "+PLACES[j]);dials[j].setContentDescription(PLACES[j]+" "+digit);
+            }
+        };
+        updateDigits.run();
+        amount.addTextChangedListener(new TextWatcher(){
+            public void beforeTextChanged(CharSequence text,int start,int count,int after){}
+            public void onTextChanged(CharSequence text,int start,int before,int count){screen.quickAmount=text.toString();screen.quickSaved=null;result.setText("");updateDigits.run();}
+            public void afterTextChanged(Editable text){}
+        });
+        addWithMargin(face,number,0,8);
+        for(int r=0;r<3;r++){
+            LinearLayout chips=row();
+            for(int c=0;c<6;c++){
+                String cat=CATS[r*6+c];String[] detail=ExpenseCategories.details(cat);
+                String[] choices=java.util.Arrays.copyOf(detail,detail.length+1);choices[detail.length]="不分細";
+                TextView chip=action(cat,CARD,()->saveQuick(amount,result,cat,null));
+                chip.setTextSize(12);chip.setPadding(dp(2),0,dp(2),0);chip.setMaxLines(2);
+                chip.setContentDescription("手勢記帳 "+cat);
+                weight(chips,chip);if(c<5)hspace(chips,3);
+                bindFan(chip,face,fan,choices,cat,()->money(quickValue(amount.getText().toString())),false,index->{
+                    if(index!=RadialEntryFan.OUTSIDE)saveQuick(amount,result,cat,index>=0&&index<detail.length?detail[index]:null);
+                });
+            }
+            addWithMargin(face,chips,0,4);
+        }
+        addWithMargin(face,caption("按住位數，滑到數字再放開。點分類直接記帳；按住滑到細分類再放開，滑出圈外取消。"),5,4);
+        result.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);face.addView(result);
+        return layer;
+    }
+    private interface FanChoice{void choose(int index);}
+    private void bindFan(TextView button,View face,RadialEntryFan fan,String[] options,String title,java.util.function.Supplier<String> subtitle,boolean digits,FanChoice action){
+        button.setOnTouchListener(new View.OnTouchListener(){
+            boolean moved;float x0,y0;final int[] origin=new int[2];
+            @Override public boolean onTouch(View view,android.view.MotionEvent e){
+                if(e.getPointerCount()>1){face.setAlpha(1);fan.close();return true;}
+                switch(e.getActionMasked()){
+                    case android.view.MotionEvent.ACTION_DOWN:
+                        view.getParent().requestDisallowInterceptTouchEvent(true);
+                        x0=e.getRawX();y0=e.getRawY();moved=false;
+                        fan.getLocationOnScreen(origin);
+                        face.setAlpha(0.10f);fan.open(options,title,subtitle==null?null:subtitle.get(),x0-origin[0],y0-origin[1],digits);
+                        return true;
+                    case android.view.MotionEvent.ACTION_MOVE:
+                        moved|=Math.hypot(e.getRawX()-x0,e.getRawY()-y0)>android.view.ViewConfiguration.get(MainActivity.this).getScaledTouchSlop();
+                        if(fan.getVisibility()==View.VISIBLE&&moved)fan.update(e.getRawX()-origin[0],e.getRawY()-origin[1]);return true;
+                    case android.view.MotionEvent.ACTION_UP:
+                        boolean active=fan.getVisibility()==View.VISIBLE;
+                        int choice=active&&moved?fan.update(e.getRawX()-origin[0],e.getRawY()-origin[1]):RadialEntryFan.CENTER;
+                        face.setAlpha(1);fan.close();view.getParent().requestDisallowInterceptTouchEvent(false);
+                        if(active&&moved)action.choose(choice);else if(active&&!digits)view.performClick();
+                        return true;
+                    case android.view.MotionEvent.ACTION_CANCEL:
+                        face.setAlpha(1);fan.close();view.getParent().requestDisallowInterceptTouchEvent(false);return true;
+                    default:return true;
+                }
+            }
+        });
+    }
+    private void saveQuick(EditText input,TextView output,String category,String subcategory){
+        int amount=quickValue(input.getText().toString());
+        if(amount==0){output.setText("先輸入金額。");return;}
+        long now=System.currentTimeMillis();
+        Expense e=new Expense(now,taipeiDate(now,"yyyy-MM-dd"),amount,category,"",now);
+        e.spentAt=now;e.subcategory=subcategory;
+        if(!store.addNew(e)){output.setText("沒有存成功，請再試一次。");return;}
+        input.setText("");hideKeyboard();
+        screen.quickSaved="已存 "+money(amount)+" · "+category+(subcategory==null?"":" · "+subcategory);
+        renderHere();
     }
     private File receiptCaptureFile(){return new File(new File(getCacheDir(),"receipt-camera"),"pending.jpg");}
     private Uri receiptCameraUri(File photo){return androidx.core.content.FileProvider.getUriForFile(this,getPackageName()+".share",photo);}
@@ -2054,8 +2162,8 @@ public class MainActivity extends AppCompatActivity {
         if(preferenceBudgetField!=null)screen.prefBudget=preferenceBudgetField.getText().toString();
         ArrayList<Bundle> encoded=new ArrayList<>();for(Screen v:stack)encoded.add(pack(v));encoded.add(pack(screen));out.putParcelableArrayList("routes",encoded);out.putInt("tab",currentTab);out.putBoolean("defer",widgetDeferredOnboarding);
     }
-    private Bundle pack(Screen s){Bundle b=new Bundle();b.putString("kind",s.kind);b.putString("id",s.id);b.putString("query",s.query);b.putInt("cat",s.cat);b.putInt("sort",s.sort);b.putInt("scroll",s.scroll);b.putInt("shown",s.shown);b.putInt("offerMonth",s.offerMonth);b.putInt("offerDay",s.offerDay);b.putInt("statsOffset",s.statsOffset);b.putInt("statsPeriod",s.statsPeriod.ordinal());b.putLong("expense",s.expenseId);b.putBoolean("low",s.lowOnly);b.putString("draftA",s.draftAmount);b.putString("draftN",s.draftNote);b.putString("draftC",s.draftCategory);b.putString("draftS",s.draftSubcategory);b.putLong("draftD",s.draftDate);b.putBoolean("draftT",s.draftPreciseTime);b.putInt("prefStep",s.prefStep);b.putInt("prefCats",s.prefCats);b.putString("prefGoal",s.prefGoal);b.putString("prefBudget",s.prefBudget);return b;}
-    private Screen unpack(Bundle b){Screen s=new Screen(b.getString("kind",HOME));s.id=b.getString("id","");s.query=b.getString("query","");s.cat=b.getInt("cat");s.sort=b.getInt("sort");s.scroll=b.getInt("scroll");s.shown=b.getInt("shown");s.offerMonth=b.getInt("offerMonth");s.offerDay=b.getInt("offerDay");s.statsOffset=Math.min(0,b.getInt("statsOffset"));s.statsPeriod=LedgerStats.Period.values()[Math.max(0,Math.min(2,b.getInt("statsPeriod",1)))];s.expenseId=b.getLong("expense");s.lowOnly=b.getBoolean("low");s.draftAmount=b.getString("draftA");s.draftNote=b.getString("draftN");s.draftCategory=b.getString("draftC");s.draftSubcategory=b.getString("draftS");s.draftDate=b.getLong("draftD");s.draftPreciseTime=b.getBoolean("draftT");s.prefStep=b.getInt("prefStep");s.prefCats=b.getInt("prefCats");s.prefGoal=b.getString("prefGoal","");s.prefBudget=b.getString("prefBudget","");return s;}
+    private Bundle pack(Screen s){Bundle b=new Bundle();b.putString("kind",s.kind);b.putString("id",s.id);b.putString("query",s.query);b.putInt("cat",s.cat);b.putInt("sort",s.sort);b.putInt("scroll",s.scroll);b.putInt("shown",s.shown);b.putInt("offerMonth",s.offerMonth);b.putInt("offerDay",s.offerDay);b.putInt("statsOffset",s.statsOffset);b.putInt("statsPeriod",s.statsPeriod.ordinal());b.putLong("expense",s.expenseId);b.putBoolean("low",s.lowOnly);b.putString("draftA",s.draftAmount);b.putString("draftN",s.draftNote);b.putString("draftC",s.draftCategory);b.putString("draftS",s.draftSubcategory);b.putLong("draftD",s.draftDate);b.putBoolean("draftT",s.draftPreciseTime);b.putInt("prefStep",s.prefStep);b.putInt("prefCats",s.prefCats);b.putString("prefGoal",s.prefGoal);b.putString("prefBudget",s.prefBudget);b.putString("qa",s.quickAmount);b.putString("qs",s.quickSaved);return b;}
+    private Screen unpack(Bundle b){Screen s=new Screen(b.getString("kind",HOME));s.id=b.getString("id","");s.query=b.getString("query","");s.cat=b.getInt("cat");s.sort=b.getInt("sort");s.scroll=b.getInt("scroll");s.shown=b.getInt("shown");s.offerMonth=b.getInt("offerMonth");s.offerDay=b.getInt("offerDay");s.statsOffset=Math.min(0,b.getInt("statsOffset"));s.statsPeriod=LedgerStats.Period.values()[Math.max(0,Math.min(2,b.getInt("statsPeriod",1)))];s.expenseId=b.getLong("expense");s.lowOnly=b.getBoolean("low");s.draftAmount=b.getString("draftA");s.draftNote=b.getString("draftN");s.draftCategory=b.getString("draftC");s.draftSubcategory=b.getString("draftS");s.draftDate=b.getLong("draftD");s.draftPreciseTime=b.getBoolean("draftT");s.prefStep=b.getInt("prefStep");s.prefCats=b.getInt("prefCats");s.prefGoal=b.getString("prefGoal","");s.prefBudget=b.getString("prefBudget","");s.quickAmount=b.getString("qa","");s.quickSaved=b.getString("qs");return s;}
     @SuppressWarnings("deprecation") private void restoreUi(Bundle state){
         currentTab=state.getInt("tab",0);widgetDeferredOnboarding=state.getBoolean("defer");
         ArrayList<Bundle> a=state.getParcelableArrayList("routes");if(a!=null&&!a.isEmpty()){for(int i=0;i<a.size()-1;i++)stack.add(unpack(a.get(i)));screen=unpack(a.get(a.size()-1));}

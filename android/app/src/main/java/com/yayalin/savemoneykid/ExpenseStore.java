@@ -57,6 +57,11 @@ public class ExpenseStore {
         for(int i=0;i<items.size();i++)if(items.get(i).id==e.id){Expense old=items.set(i,e);if(save())return true;items.set(i,old);return false;}
         items.add(e);if(save())return true;items.remove(items.size()-1);return false;
     }
+    synchronized boolean addNew(Expense e){
+        java.util.Set<Long> used=new java.util.HashSet<>();for(Expense item:items)used.add(item.id);
+        while(used.contains(e.id))e.id++;
+        return put(e);
+    }
     public synchronized boolean remove(long id) {
         for(int i=0;i<items.size();i++)if(items.get(i).id==id){Expense old=items.remove(i);if(save())return true;items.add(i,old);return false;}return false;
     }
