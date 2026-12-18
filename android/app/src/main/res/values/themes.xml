@@ -1,5 +1,5 @@
 <resources>
- <style name="PreviewTheme" parent="Theme.Material3.Light.NoActionBar">
+ <style name="PreviewTheme" parent="Theme.Material3.DayNight.NoActionBar">
     <item name="colorPrimary">#8F3E39</item>
     <item name="colorOnPrimary">#FFFFFF</item>
     <item name="colorSecondaryContainer">#FBE4DC</item>
@@ -8,6 +8,7 @@
     <item name="android:windowLightStatusBar">true</item>
     <item name="android:windowLightNavigationBar">true</item>
     <item name="android:windowBackground">#FFFAF0</item>
+    <item name="android:forceDarkAllowed">false</item>
     <item name="android:fontFamily">sans-serif</item>
     <item name="android:windowSoftInputMode">adjustResize</item>
  </style>

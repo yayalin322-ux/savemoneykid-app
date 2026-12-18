@@ -124,7 +124,7 @@ public class VisualRenderTest {
         MainActivity a = launched();
         SharedPreferences prefs = a.getSharedPreferences("tools", 0);
         prefs.edit().clear().putString("carrier", "/ABC1234").commit();
-        a.showTab(3);
+        a.showTab(3);PreviewTest.click(a,"手機載具");
         Bitmap bmp = render(a.getWindow().getDecorView(), 720, 2400);
         savePng(bmp, "screen-tools-default.png");
         prefs.edit().clear().commit();
@@ -136,7 +136,7 @@ public class VisualRenderTest {
         SharedPreferences prefs = a.getSharedPreferences("tools", 0);
         prefs.edit().clear().putString("carrier", "/ABC1234").commit();
         Theme.select(prefs, Theme.byId("night"));
-        a.showTab(3);
+        a.showTab(3);PreviewTest.click(a,"手機載具");
         Bitmap bmp = render(a.getWindow().getDecorView(), 720, 2400);
         savePng(bmp, "screen-tools-night.png");
         prefs.edit().clear().commit();
@@ -147,7 +147,7 @@ public class VisualRenderTest {
         MainActivity a = launched();
         SharedPreferences prefs = a.getSharedPreferences("tools", 0);
         prefs.edit().clear().commit();
-        a.showTab(3);
+        a.showTab(3);PreviewTest.click(a,"手機載具");
         Bitmap bmp = render(a.getWindow().getDecorView(), 720, 1800);
         savePng(bmp, "screen-tools-empty.png");
     }

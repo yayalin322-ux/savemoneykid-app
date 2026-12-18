@@ -44,7 +44,7 @@ final class ReviewPlayer extends View {
         if(direction>0&&index==pages.size()-1){elapsed=HOLD_MS;paused=true;invalidate();return;}
         if(direction<0&&elapsed>=HOLD_MS)paused=false;
         int target=Math.min(pages.size()-1,Math.max(0,index+direction));
-        if(index!=target&&android.animation.ValueAnimator.areAnimatorsEnabled()){
+        if(index!=target&&android.animation.ValueAnimator.areAnimatorsEnabled()&&!AppAppearance.reduced(getContext())){
             slide=direction;animateUntil=SystemClock.uptimeMillis()+220;
         }
         index=target;elapsed=0;

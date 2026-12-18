@@ -67,7 +67,7 @@ public class PreviewTest {
         assertTrue(notes.get(0).extras.getCharSequence(android.app.Notification.EXTRA_TEXT).toString().contains("測試綠茶"));
         MainActivity.checkTargetDrops(a);
         assertEquals(1,shadowOf(nm).getAllNotifications().size());
-        a.showTab(3);assertNotNull(text(a,"降價自動通知"));assertNotNull(text(a,"商品資料"));assertNotNull(containsText(a,"deals.yayalin.com"));
+        a.showTab(3);click(a,"通知");assertNotNull(text(a,"降價自動通知"));clickUp(exactDesc(a,"返回"));click(a,"資料");assertNotNull(text(a,"商品資料"));assertNotNull(containsText(a,"deals.yayalin.com"));
         click(a,"隱私權政策");assertNotNull(containsText(a,"deals.yayalin.com"));assertNotNull(containsText(a,"分潤"));
         }finally{Catalog.useDemo();}
     }
@@ -83,14 +83,22 @@ public class PreviewTest {
         click(a,"我已了解");assertNotNull(text(a,"先跳過"));skip(a);
         MainActivity b=Robolectric.buildActivity(MainActivity.class).setup().get();
         assertNull(text(b,"我已了解"));assertNotNull(text(b,"省錢屁孩日記"));
-        b.showTab(3);assertNotNull(text(b,"條款與隱私"));assertNotNull(text(b,"設定"));
-        assertNotNull(containsText(b,"版本 " + BuildConfig.VERSION_NAME));
-        assertNull(containsText(b,"版本 0.3.4"));
-        VisualRenderTest.render(root(b),780,1680).recycle();
-        View about=text(b,"條款與隱私");View sp=about;while(!(sp instanceof ScrollView)&&sp.getParent() instanceof View)sp=(View)sp.getParent();
-        ScrollView sheet=(ScrollView)sp;android.graphics.Rect area=new android.graphics.Rect(0,0,about.getWidth(),about.getHeight());
-        sheet.offsetDescendantRectToMyCoords(about,area);sheet.scrollTo(0,Math.max(0,area.top-160));snap(b,"settings-legal");
+        b.showTab(3);assertNotNull(text(b,"設定"));assertNotNull(text(b,"個人"));assertNotNull(text(b,"資料與工具"));
+        snap(b,"parity-settings-root");
+        click(b,"幫助與關於");assertNotNull(containsText(b,"版本 " + BuildConfig.VERSION_NAME));
+        assertNull(containsText(b,"版本 0.3.4"));clickUp(exactDesc(b,"返回"));
+        click(b,"資料");snap(b,"settings-legal");
         click(b,"隱私權政策");assertNotNull(text(b,"會不會上傳"));
+    }
+    @Test public void darkAppearanceAndMotionSettingAreLocalAppPreferences()throws Exception {
+        android.app.Application application=org.robolectric.RuntimeEnvironment.getApplication();
+        AppAppearance.preferences(application).edit().putString("mode","DARK").commit();
+        MainActivity a=app();skip(a);a.showTab(3);click(a,"外觀與動畫");
+        assertTrue(AppAppearance.dark(a));
+        assertTrue(text(a,"深色").isSelected());
+        ((androidx.appcompat.widget.SwitchCompat)text(a,"減少動畫效果")).setChecked(true);assertTrue(AppAppearance.reduced(a));
+        snap(a,"parity-settings-dark");
+        assertFalse(a.getSharedPreferences("tools",0).contains("mode"));
     }
     @Test public void minimalTabsTapAndHighlightTheActiveTab(){
         MainActivity a=app();skip(a);
@@ -250,8 +258,8 @@ public class PreviewTest {
         MainActivity a=Robolectric.buildActivity(MainActivity.class,new Intent().setAction(CarrierWidget.LEGACY_OPEN)).setup().get();
         click(a,"我已了解");
         assertNotNull(text(a,"手機條碼載具"));assertFalse(a.getSharedPreferences("preview_local",0).getBoolean("onboarded",false));
-        a.getSharedPreferences("tools",0).edit().putString("carrier","/AB1.2+3").commit();a.showTab(3);snap(a,"carrier");
-        a.showTab(0);assertNotNull(text(a,"先跳過"));skip(a);a.showTab(3);
+        a.getSharedPreferences("tools",0).edit().putString("carrier","/AB1.2+3").commit();a.showTab(3);click(a,"手機載具");snap(a,"carrier");
+        a.showTab(0);assertNotNull(text(a,"先跳過"));skip(a);a.showTab(3);click(a,"手機載具");
         View disabled=CarrierWidget.view(a,23).apply(a.getApplicationContext(),null);
         assertEquals(View.GONE,disabled.findViewById(R.id.widget_barcode_image).getVisibility());
         a.getSharedPreferences("tools",0).edit().putBoolean(CarrierWidget.ENABLED,true).commit();
@@ -350,7 +358,7 @@ public class PreviewTest {
         assertEquals(350,a.getSharedPreferences("local_target_prices",0).getInt("demo-3",0));
         android.app.NotificationManager manager=a.getSystemService(android.app.NotificationManager.class);
         assertEquals(0,manager.getActiveNotifications().length);
-        a.showTab(3);click(a,"到價提醒 · 本機試設");assertNotNull(text(a,"目標價 NT$350 · 實價未啟用"));snap(a,"alerts");
+        a.showTab(3);click(a,"通知");click(a,"到價提醒 · 本機試設");assertNotNull(text(a,"目標價 NT$350 · 實價未啟用"));snap(a,"alerts");
         shadowOf((android.app.Application)a.getApplicationContext()).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS);
         click(a,"發送一則測試通知");assertEquals(1,manager.getActiveNotifications().length);
         assertTrue(manager.getActiveNotifications()[0].getNotification().extras.getCharSequence(android.app.Notification.EXTRA_TITLE).toString().contains("本機測試"));

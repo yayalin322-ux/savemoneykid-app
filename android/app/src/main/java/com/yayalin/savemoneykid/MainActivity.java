@@ -104,8 +104,8 @@ public class MainActivity extends AppCompatActivity {
     private Expense editingDraft;
     private static final String[] TAB_NAMES={"首頁","逛好康","記帳","設定"};
     private static final int[] TAB_ICONS={R.drawable.smk_nav_home,R.drawable.smk_nav_bag,R.drawable.smk_nav_book,R.drawable.smk_nav_tools};
-    private static final String HOME="home", DEALS="deals", LEDGER="ledger", TOOLS="tools", ADD="add", MONTH="month", SEARCH="search", CART="cart", DETAIL="detail", TOPIC="topic", OFFER="offer", PREF="pref", INTRO="intro", ALERTS="alerts", CONSENT="consent", LEGAL="legal", RECEIPT="receipt", REVIEW="review";
-    private static final int PEACH=0xFFFBE4DC;
+    private static final String HOME="home", DEALS="deals", LEDGER="ledger", TOOLS="tools", ADD="add", MONTH="month", SEARCH="search", CART="cart", DETAIL="detail", TOPIC="topic", OFFER="offer", PREF="pref", INTRO="intro", ALERTS="alerts", CONSENT="consent", LEGAL="legal", RECEIPT="receipt", REVIEW="review", SETTING="setting", FAQ="faq";
+    private AppAppearance.Colors palette;
     private final ArrayList<Screen> stack=new ArrayList<>();
     private Screen screen=new Screen(HOME);
     private EditText activeSearch;
@@ -122,6 +122,7 @@ public class MainActivity extends AppCompatActivity {
         int prefStep, prefCats;
         String prefGoal="", prefBudget="", quickAmount="", quickSaved;
         int cat, sort, scroll, shown, offerMonth, offerDay, statsOffset, reviewIndex;
+        SettingsArea area=SettingsArea.DATA;
         LedgerStats.Period statsPeriod=LedgerStats.Period.MONTH;
         long expenseId;
         boolean lowOnly, focus, receiptBusy, receiptByItems, draftPreciseTime;
@@ -167,7 +168,9 @@ public class MainActivity extends AppCompatActivity {
     }
 
     @Override protected void onCreate(Bundle state) {
+        getDelegate().setLocalNightMode(AppAppearance.mode(this).delegate);
         super.onCreate(state);
+        palette=new AppAppearance.Colors(AppAppearance.dark(this));
         store = new ExpenseStore(getFilesDir());
         priceWatches=new PriceWatches(this);
         footprints=new ReviewFootprints(this);
@@ -175,12 +178,15 @@ public class MainActivity extends AppCompatActivity {
         Sync.loadCache(this);
         restoreLocal();
         Window w = getWindow();
-        w.setStatusBarColor(BG);
-        w.setNavigationBarColor(CARD);
-        w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        w.setStatusBarColor(palette.bg);
+        w.setNavigationBarColor(palette.card);
+        if(Build.VERSION.SDK_INT>=30){
+            android.view.WindowInsetsController bars=w.getDecorView().getWindowInsetsController();
+            if(bars!=null){int mask=android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;bars.setSystemBarsAppearance(palette.dark?0:mask,mask);}
+        }else w.getDecorView().setSystemUiVisibility(palette.dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(BG);
+        root.setBackgroundColor(palette.bg);
         root.setFocusableInTouchMode(true);
         root.addView(buildToolbar());
         content = new FrameLayout(this);
@@ -220,23 +226,23 @@ public class MainActivity extends AppCompatActivity {
     }
     private void openCarrier(){
         widgetDeferredOnboarding = !appPrefs().getBoolean("onboarded",false);
-        showTab(3);
+        showTab(3);openSetting(SettingsArea.CARRIER);
         setIntent(new Intent(this, MainActivity.class));
     }
     private LinearLayout buildToolbar(){
         toolbar=row();
         toolbar.setPadding(dp(9),dp(4),dp(12),dp(4));
         toolbar.setMinimumHeight(dp(56));
-        toolbar.setBackgroundColor(BG);
-        ImageView back=icon(R.drawable.smk_back,INK);
+        toolbar.setBackgroundColor(palette.bg);
+        ImageView back=icon(R.drawable.smk_back,palette.ink);
         back.setPadding(dp(9),dp(9),dp(9),dp(9));
         back.setContentDescription("返回");
         back.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
-        back.setBackground(ripple(BG,0,24));
+        back.setBackground(ripple(palette.bg,0,24));
         back.setOnClickListener(v->goBack());
         toolbar.addView(back,new LinearLayout.LayoutParams(dp(44),dp(48)));
         backShortcut=back;
-        barTitle=label("",19,INK,Typeface.BOLD);
+        barTitle=label("",19,palette.ink,Typeface.BOLD);
         barTitle.setMaxLines(1);
         barTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
         barTitle.setPadding(dp(6),0,dp(4),0);
@@ -250,23 +256,23 @@ public class MainActivity extends AppCompatActivity {
         b.setGravity(Gravity.CENTER);
         b.setMinimumWidth(dp(48)); b.setMinimumHeight(dp(48));
         b.setPadding(dp(9),0,dp(9),0);
-        b.setBackground(ripple(CARD,BORDER,28));
+        b.setBackground(ripple(palette.card,palette.border,28));
         b.setContentDescription(description);
         b.setOnClickListener(v->run.run());
-        ImageView i=icon(res,INK);
+        ImageView i=icon(res,palette.ink);
         b.addView(i,new LinearLayout.LayoutParams(dp(23),dp(23)));
-        if(badge){cartShortcutLabel=label("",12,ACCENT,Typeface.BOLD);b.addView(cartShortcutLabel);}
+        if(badge){cartShortcutLabel=label("",12,palette.accent,Typeface.BOLD);b.addView(cartShortcutLabel);}
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.leftMargin=dp(5);b.setLayoutParams(lp);
         return b;
     }
     private View buildNav(){
         navWrap=new FrameLayout(this);
-        LinearLayout bar=vertical();bar.setBackgroundColor(CARD);
-        final int coral=0xFFB34F45;
-        View rule=new View(this);rule.setBackgroundColor(0xFFE4D9CA);bar.addView(rule,new LinearLayout.LayoutParams(-1,dp(1)));
+        LinearLayout bar=vertical();bar.setBackgroundColor(palette.card);
+        final int coral=palette.dark?palette.accent:0xFFB34F45;
+        View rule=new View(this);rule.setBackgroundColor(palette.border);bar.addView(rule,new LinearLayout.LayoutParams(-1,dp(1)));
         LinearLayout tabs=row();tabs.setGravity(Gravity.TOP);tabs.setBaselineAligned(false);tabs.setPadding(dp(9),0,dp(9),dp(3));
         int[][] states={new int[]{android.R.attr.state_checked},new int[]{}};
-        ColorStateList ink=new ColorStateList(states,new int[]{ACCENT,MUTED});
+        ColorStateList ink=new ColorStateList(states,new int[]{palette.accent,palette.muted});
         for(int i=0;i<TAB_NAMES.length;i++){
             final int tab=i;
             FrameLayout cell=new FrameLayout(this);
@@ -342,7 +348,9 @@ public class MainActivity extends AppCompatActivity {
             case REVIEW: barTitle.setText(ReviewStory.name(screen.statsPeriod));panel=buildReview();break;
             case MONTH: barTitle.setText("記帳統計");panel=buildOverview();break;
             case RECEIPT: barTitle.setText("掃描紙本發票");panel=buildReceipt();break;
-            case TOOLS: barTitle.setText("設定");panel=buildTools();break;
+            case TOOLS: barTitle.setText("設定");panel=buildSettingsHome();break;
+            case SETTING: barTitle.setText(screen.area.label);panel=buildSetting();break;
+            case FAQ: barTitle.setText("常見問題");panel=buildFaq();break;
             case CONSENT: barTitle.setText("開始之前");panel=buildConsent();break;
             case LEGAL: barTitle.setText("terms".equals(screen.legal)?"服務條款":"隱私權政策");panel=buildLegal();break;
             case ALERTS: barTitle.setText("到價提醒");panel=buildAlerts();break;
@@ -364,9 +372,9 @@ public class MainActivity extends AppCompatActivity {
 
     private GradientDrawable cardBg() {
         GradientDrawable g = new GradientDrawable();
-        g.setColor(CARD);
+        g.setColor(palette.card);
         g.setCornerRadius(dp(16));
-        g.setStroke(dp(1), BORDER);
+        g.setStroke(dp(1), palette.border);
         return g;
     }
 
@@ -423,22 +431,22 @@ public class MainActivity extends AppCompatActivity {
         col.setPadding(p,dp(12),p,dp(24));
         sv.addView(col);
 
-        addWithMargin(col,label("手動記帳 · 資料只存在這支手機",13,MUTED,Typeface.NORMAL),0,12);
+        addWithMargin(col,label("手動記帳 · 資料只存在這支手機",13,palette.muted,Typeface.NORMAL),0,12);
 
         LinearLayout form = card(16);
 
-        form.addView(label("金額", 12, MUTED, Typeface.BOLD));
+        form.addView(label("金額", 12, palette.muted, Typeface.BOLD));
         LinearLayout amountRow = new LinearLayout(this);
         amountRow.setOrientation(LinearLayout.HORIZONTAL);
         amountRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView cur = label("NT$ ", 22, MUTED, Typeface.BOLD);
+        TextView cur = label("NT$ ", 22, palette.muted, Typeface.BOLD);
         amountRow.addView(cur);
         amountInput = new EditText(this);
         amountInput.setInputType(InputType.TYPE_CLASS_NUMBER);
         amountInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(9)});
         if(editingDraft!=null) amountInput.setText(editingDraft.amount==(long)editingDraft.amount?Long.toString((long)editingDraft.amount):Double.toString(editingDraft.amount));
         amountInput.setTextSize(26);
-        amountInput.setTextColor(INK);
+        amountInput.setTextColor(palette.ink);
         amountInput.setTypeface(null, Typeface.BOLD);
         amountInput.setHint("0");
         amountInput.setContentDescription("支出金額，台幣");
@@ -446,10 +454,10 @@ public class MainActivity extends AppCompatActivity {
         amountRow.addView(amountInput, new LinearLayout.LayoutParams(0, -2, 1f));
         addWithMargin(form, amountRow, 2, 10);
 
-        form.addView(label("分類", 12, MUTED, Typeface.BOLD));
+        form.addView(label("分類", 12, palette.muted, Typeface.BOLD));
         LinearLayout chipsWrap = new LinearLayout(this);
         chipsWrap.setOrientation(LinearLayout.VERTICAL);
-        List<String> options=new ArrayList<>(java.util.Arrays.asList(CATS));
+        List<String> options=new ArrayList<>(java.util.Arrays.asList(orderedExpenseCategories()));
         if(selectedCat!=null&&!options.contains(selectedCat))options.add(0,selectedCat);
         for (int r = 0; r*4 < options.size(); r++) {
             LinearLayout rowC = new LinearLayout(this);
@@ -483,7 +491,7 @@ public class MainActivity extends AppCompatActivity {
         }
         addWithMargin(form, chipsWrap, 4, 10);
 
-        subcategoryBtn=action("細分類（選填）",CARD,()->{
+        subcategoryBtn=action("細分類（選填）",palette.card,()->{
             String[] details=ExpenseCategories.details(selectedCat);
             String[] labels=new String[details.length+1];labels[0]="不分細";System.arraycopy(details,0,labels,1,details.length);
             int checked=selectedSubcategory==null?0:java.util.Arrays.asList(labels).indexOf(selectedSubcategory);
@@ -492,9 +500,9 @@ public class MainActivity extends AppCompatActivity {
             }).setNegativeButton("取消",null).show();
         });
         addWithMargin(form,subcategoryBtn,0,9);updateSubcategory();
-        form.addView(label("時間",12,MUTED,Typeface.BOLD));
+        form.addView(label("時間",12,palette.muted,Typeface.BOLD));
         LinearLayout when=row();
-        dateBtn=action("",CARD,()->{
+        dateBtn=action("",palette.card,()->{
             DatePickerDialog dialog=new DatePickerDialog(this,(view,y,m,d)->{entryDate.set(y,m,d);updateDateBtn();},
                 entryDate.get(Calendar.YEAR),entryDate.get(Calendar.MONTH),entryDate.get(Calendar.DAY_OF_MONTH));
             java.time.LocalDate today=java.time.LocalDate.now(SiteEvents.TAIPEI);
@@ -502,17 +510,17 @@ public class MainActivity extends AppCompatActivity {
             pickerLimit.set(today.getYear(),today.getMonthValue()-1,today.getDayOfMonth(),23,59,59);
             dialog.getDatePicker().setMaxDate(pickerLimit.getTimeInMillis());dialog.show();
         });
-        timeBtn=action("",CARD,()->new android.app.TimePickerDialog(this,(view,h,m)->{
+        timeBtn=action("",palette.card,()->new android.app.TimePickerDialog(this,(view,h,m)->{
             entryDate.set(Calendar.HOUR_OF_DAY,h);entryDate.set(Calendar.MINUTE,m);
             entryDate.set(Calendar.SECOND,0);entryDate.set(Calendar.MILLISECOND,0);preciseEntryTime=true;updateDateBtn();
         },entryDate.get(Calendar.HOUR_OF_DAY),entryDate.get(Calendar.MINUTE),true).show());
         weight(when,dateBtn);hspace(when,8);weight(when,timeBtn);
         addWithMargin(form,when,3,9);updateDateBtn();
 
-        form.addView(label("備註（可留白）", 12, MUTED, Typeface.BOLD));
+        form.addView(label("備註（可留白）", 12, palette.muted, Typeface.BOLD));
         noteInput = new EditText(this);
         noteInput.setTextSize(15);
-        noteInput.setTextColor(INK);
+        noteInput.setTextColor(palette.ink);
         noteInput.setHint("例如：午餐、手搖飲");
         noteInput.setContentDescription("支出備註，可留白");
         noteInput.setSingleLine(true);
@@ -525,11 +533,11 @@ public class MainActivity extends AppCompatActivity {
         TextView save = new TextView(this);
         save.setText(screen.expenseId>0?"儲存修改":"儲存這一筆");
         save.setTextSize(16);
-        save.setTextColor(0xFFFFFFFF);
+        save.setTextColor(palette.textOn(palette.accent));
         save.setTypeface(null, Typeface.BOLD);
         save.setGravity(Gravity.CENTER);
         GradientDrawable sb = new GradientDrawable();
-        sb.setColor(ACCENT);
+        sb.setColor(palette.accent);
         sb.setCornerRadius(dp(12));
         save.setBackground(sb);
         save.setPadding(0, dp(14), 0, dp(14));
@@ -549,15 +557,15 @@ public class MainActivity extends AppCompatActivity {
         GradientDrawable g = new GradientDrawable();
         g.setCornerRadius(dp(10));
         if (selected) {
-            g.setColor(YELLOW);
-            g.setStroke(dp(1), INK);
+            g.setColor(palette.yellow);
+            g.setStroke(dp(1), palette.ink);
             chip.setTypeface(null, Typeface.BOLD);
         } else {
-            g.setColor(CREAM);
-            g.setStroke(dp(1), BORDER);
+            g.setColor(palette.cream);
+            g.setStroke(dp(1), palette.border);
             chip.setTypeface(null, Typeface.NORMAL);
         }
-        chip.setTextColor(INK);
+        chip.setTextColor(selected?palette.textOn(palette.yellow):palette.ink);
         chip.setSelected(selected);
         chip.setBackground(g);
     }
@@ -617,10 +625,10 @@ public class MainActivity extends AppCompatActivity {
         inner.setOrientation(LinearLayout.HORIZONTAL);
         inner.setGravity(Gravity.CENTER_VERTICAL);
 
-        TextView emoji = label(e.cat.length()>1?e.cat.substring(0,1):e.cat, 17, INK, Typeface.BOLD);
+        TextView emoji = label(e.cat.length()>1?e.cat.substring(0,1):e.cat, 17, palette.ink, Typeface.BOLD);
         emoji.setGravity(Gravity.CENTER);
         GradientDrawable eb = new GradientDrawable();
-        eb.setColor(CREAM);
+        eb.setColor(palette.cream);
         eb.setCornerRadius(dp(10));
         emoji.setBackground(eb);
         LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(dp(42), dp(42));
@@ -630,11 +638,11 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout mid = new LinearLayout(this);
         mid.setOrientation(LinearLayout.VERTICAL);
         String title = e.cat + (e.subcategory==null?"":" · "+e.subcategory) + (e.note.isEmpty() ? "" : " · " + e.note);
-        mid.addView(label(title, 14, INK, Typeface.BOLD));
-        mid.addView(label(e.date+(e.spentAt>0?" · "+taipeiDate(e.spentAt,"HH:mm"):""),11,MUTED,Typeface.NORMAL));
+        mid.addView(label(title, 14, palette.ink, Typeface.BOLD));
+        mid.addView(label(e.date+(e.spentAt>0?" · "+taipeiDate(e.spentAt,"HH:mm"):""),11,palette.muted,Typeface.NORMAL));
         inner.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        inner.addView(label(money(e.amount), 15, ACCENT, Typeface.BOLD));
+        inner.addView(label(money(e.amount), 15, palette.accent, Typeface.BOLD));
         rowC.addView(inner);
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
@@ -663,7 +671,7 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout periods=row();
         LedgerStats.Period[] ordered=LedgerStats.Period.values(); String[] names={"週","月","年"};
         for(int i=0;i<ordered.length;i++){
-            LedgerStats.Period period=ordered[i];TextView choice=action(names[i],screen.statsPeriod==period?YELLOW:CARD,()->{
+            LedgerStats.Period period=ordered[i];TextView choice=action(names[i],screen.statsPeriod==period?palette.yellow:palette.card,()->{
                 screen.statsPeriod=period;screen.statsOffset=0;renderHere();
             }); choice.setSelected(screen.statsPeriod==period);
             weight(periods,choice);if(i+1<ordered.length)hspace(periods,8);
@@ -672,15 +680,15 @@ public class MainActivity extends AppCompatActivity {
         LedgerStats stats=new LedgerStats(screen.statsPeriod,screen.statsOffset,java.time.LocalDate.now(SiteEvents.TAIPEI),store.all());
         String unit=names[screen.statsPeriod.ordinal()];
         LinearLayout nav=row(); nav.setGravity(Gravity.CENTER_VERTICAL);
-        TextView prev=action("‹",CARD,()->{screen.statsOffset--;renderHere();});prev.setContentDescription("上一"+unit);
-        TextView next=action("›",CARD,()->{screen.statsOffset++;renderHere();});next.setContentDescription("下一"+unit);next.setEnabled(screen.statsOffset<0);
+        TextView prev=action("‹",palette.card,()->{screen.statsOffset--;renderHere();});prev.setContentDescription("上一"+unit);
+        TextView next=action("›",palette.card,()->{screen.statsOffset++;renderHere();});next.setContentDescription("下一"+unit);next.setEnabled(screen.statsOffset<0);
         nav.addView(prev,new LinearLayout.LayoutParams(dp(48),dp(44)));
         TextView interval=heading(stats.label(),17);interval.setGravity(Gravity.CENTER);weight(nav,interval);
         nav.addView(next,new LinearLayout.LayoutParams(dp(48),dp(44)));
         addWithMargin(col,nav,0,12);
         List<Expense> items=stats.rows;double total=stats.total;
         LinearLayout totalCard=card(16);totalCard.addView(caption("這段期間的總支出"));
-        addWithMargin(totalCard,label(money(total),32,ACCENT,Typeface.BOLD),2,8);
+        addWithMargin(totalCard,label(money(total),32,palette.accent,Typeface.BOLD),2,8);
         if(!items.isEmpty()){
             totalCard.addView(heading(screen.statsPeriod==LedgerStats.Period.YEAR?"每月支出":"每日支出",15));
             LedgerBars bars=new LedgerBars(stats);
@@ -689,11 +697,11 @@ public class MainActivity extends AppCompatActivity {
             totalCard.addView(caption("共 "+items.size()+" 筆 · 平均每筆 "+money(total/items.size())));
         }
         addWithMargin(col,totalCard,0,12);
-        addWithMargin(col,action(ReviewStory.name(screen.statsPeriod),YELLOW,()->openReview(screen.statsPeriod,screen.statsOffset)),0,12);
+        addWithMargin(col,action(ReviewStory.name(screen.statsPeriod),palette.yellow,()->openReview(screen.statsPeriod,screen.statsOffset)),0,12);
 
         // 分類佔比
         LinearLayout catCard = card(16);
-        catCard.addView(label("分類佔比", 14, INK, Typeface.BOLD));
+        catCard.addView(label("分類佔比", 14, palette.ink, Typeface.BOLD));
         Map<String, Double> byCat = new LinkedHashMap<>();
         for (String c : CATS) byCat.put(c, 0.0);
         for (Expense e : items) {
@@ -703,7 +711,7 @@ public class MainActivity extends AppCompatActivity {
         double max = 0;
         for (double v : byCat.values()) max = Math.max(max, v);
         if (max <= 0) {
-            addWithMargin(catCard, label("這段期間還沒有紀錄。", 13, MUTED, Typeface.NORMAL), 8, 0);
+            addWithMargin(catCard, label("這段期間還沒有紀錄。", 13, palette.muted, Typeface.NORMAL), 8, 0);
         } else {
             for (Map.Entry<String, Double> en : byCat.entrySet()) {
                 double v = en.getValue();
@@ -712,23 +720,23 @@ public class MainActivity extends AppCompatActivity {
                 crow.setOrientation(LinearLayout.VERTICAL);
                 LinearLayout top = new LinearLayout(this);
                 top.setOrientation(LinearLayout.HORIZONTAL);
-                top.addView(label(en.getKey(), 13, INK, Typeface.NORMAL),
+                top.addView(label(en.getKey(), 13, palette.ink, Typeface.NORMAL),
                         new LinearLayout.LayoutParams(0, -2, 1f));
-                top.addView(label(money(v) + " · " + Math.round(100*v/total) + "%", 13, INK, Typeface.BOLD));
+                top.addView(label(money(v) + " · " + Math.round(100*v/total) + "%", 13, palette.ink, Typeface.BOLD));
                 crow.addView(top);
                 LinearLayout track = new LinearLayout(this);
                 track.setOrientation(LinearLayout.HORIZONTAL);
                 track.setWeightSum((float) total);
                 View bar = new View(this);
                 GradientDrawable barBg = new GradientDrawable();
-                barBg.setColor(en.getKey().equals(topCat(byCat)) ? YELLOW : ACCENT);
+                barBg.setColor(en.getKey().equals(topCat(byCat)) ? palette.yellow : palette.accent);
                 barBg.setCornerRadius(dp(4));
                 bar.setBackground(barBg);
                 track.addView(bar, new LinearLayout.LayoutParams(0, dp(8), (float) v));
                 View spacer = new View(this);
                 track.addView(spacer, new LinearLayout.LayoutParams(0, dp(8), (float) (total - v)));
                 GradientDrawable trackBg = new GradientDrawable();
-                trackBg.setColor(CREAM);
+                trackBg.setColor(palette.cream);
                 trackBg.setCornerRadius(dp(4));
                 track.setBackground(trackBg);
                 addWithMargin(crow, track, 4, 0);
@@ -738,9 +746,9 @@ public class MainActivity extends AppCompatActivity {
         addWithMargin(col, catCard, 0, 12);
 
         // 每日明細
-        addWithMargin(col, label("每日明細", 14, INK, Typeface.BOLD), 4, 8);
+        addWithMargin(col, label("每日明細", 14, palette.ink, Typeface.BOLD), 4, 8);
         if (items.isEmpty()) {
-            addWithMargin(col, label("到「記帳」分頁新增一筆支出。", 13, MUTED, Typeface.NORMAL), 0, 0);
+            addWithMargin(col, label("到「記帳」分頁新增一筆支出。", 13, palette.muted, Typeface.NORMAL), 0, 0);
         }
         Map<String, List<Expense>> byDay = new LinkedHashMap<>();
         for (Expense e : items) {
@@ -753,7 +761,7 @@ public class MainActivity extends AppCompatActivity {
         }
         for (Map.Entry<String, List<Expense>> en : byDay.entrySet()) {
             double dayTotal = ExpenseStore.total(en.getValue());
-            addWithMargin(col, label(en.getKey() + " · " + money(dayTotal), 12, MUTED, Typeface.BOLD), 8, 4);
+            addWithMargin(col, label(en.getKey() + " · " + money(dayTotal), 12, palette.muted, Typeface.BOLD), 8, 4);
             for (Expense e : en.getValue()) {
                 col.addView(entryRow(e, true));
             }
@@ -777,13 +785,13 @@ public class MainActivity extends AppCompatActivity {
         @Override protected void onDraw(Canvas canvas){
             super.onDraw(canvas);double max=1;for(double amount:stats.bars)max=Math.max(max,amount);
             float bottom=getHeight()-dp(21),top=dp(5),step=(float)getWidth()/stats.bars.length;
-            paint.setColor(BORDER);paint.setStrokeWidth(dp(1));canvas.drawLine(0,bottom,getWidth(),bottom,paint);
+            paint.setColor(palette.border);paint.setStrokeWidth(dp(1));canvas.drawLine(0,bottom,getWidth(),bottom,paint);
             int stride=stats.bars.length>12?7:1;
             for(int i=0;i<stats.bars.length;i++){
                 float center=(i+.5f)*step;
-                if(stats.bars[i]>0){paint.setColor(ACCENT);float height=(float)((bottom-top)*stats.bars[i]/max);
+                if(stats.bars[i]>0){paint.setColor(palette.accent);float height=(float)((bottom-top)*stats.bars[i]/max);
                     canvas.drawRoundRect(center-step*.29f,bottom-height,center+step*.29f,bottom,dp(3),dp(3),paint);}
-                if(i%stride==0){paint.setColor(MUTED);paint.setTextAlign(Paint.Align.CENTER);paint.setTextSize(dp(10));
+                if(i%stride==0){paint.setColor(palette.muted);paint.setTextAlign(Paint.Align.CENTER);paint.setTextSize(dp(10));
                     int tick=stats.period==LedgerStats.Period.WEEK?stats.start.plusDays(i).getDayOfMonth():i+1;
                     canvas.drawText(String.valueOf(tick),center,getHeight()-dp(5),paint);}
             }
@@ -799,15 +807,15 @@ public class MainActivity extends AppCompatActivity {
         addWithMargin(p,banner("以下文件是範本，內容確認後會再更新。"),0,12);
         addWithMargin(p,legalEntry("隱私權政策","資料怎麼存、會不會上傳",R.drawable.smk_guide,"privacy"),0,8);
         addWithMargin(p,legalEntry("服務條款","使用範圍、範例資料與責任說明",R.drawable.smk_book,"terms"),0,16);
-        addWithMargin(p,action("我已了解",YELLOW,this::acceptLegal),0,8);
+        addWithMargin(p,action("我已了解",palette.yellow,this::acceptLegal),0,8);
         addWithMargin(p,caption("按了才會進入 App，只問這一次。之後可隨時在「設定」重新查看。"),0,4);
         return s;
     }
     private View legalEntry(String title,String subtitle,int res,String doc){
-        LinearLayout h=hard(CARD,14);LinearLayout r=row();
-        ImageView i=icon(res,INK);i.setBackground(shape(CREAM,0,12));i.setPadding(dp(8),dp(8),dp(8),dp(8));r.addView(i,new LinearLayout.LayoutParams(dp(40),dp(40)));hspace(r,11);
+        LinearLayout h=hard(palette.card,14);LinearLayout r=row();
+        ImageView i=icon(res,palette.ink);i.setBackground(shape(palette.cream,0,12));i.setPadding(dp(8),dp(8),dp(8),dp(8));r.addView(i,new LinearLayout.LayoutParams(dp(40),dp(40)));hspace(r,11);
         LinearLayout t=vertical();t.addView(heading(title,17));t.addView(caption(subtitle));weight(r,t);
-        r.addView(icon(R.drawable.smk_arrow,MUTED),new LinearLayout.LayoutParams(dp(22),dp(22)));h.addView(r);
+        r.addView(icon(R.drawable.smk_arrow,palette.muted),new LinearLayout.LayoutParams(dp(22),dp(22)));h.addView(r);
         h.setContentDescription(title);h.setOnClickListener(v->{Screen next=new Screen(LEGAL);next.legal=doc;open(next);});
         return h;
     }
@@ -872,7 +880,7 @@ public class MainActivity extends AppCompatActivity {
         addWithMargin(p,banner("這是範本文件，內容待確認；確認後會更新。"),0,12);
         for(String[] sec:(terms?Legal.TERMS:Legal.PRIVACY)){
             addWithMargin(p,heading(sec[0],16),0,4);
-            addWithMargin(p,label(sec[1],13,MUTED,Typeface.NORMAL),0,12);
+            addWithMargin(p,label(sec[1],13,palette.muted,Typeface.NORMAL),0,12);
         }
         return s;
     }
@@ -902,92 +910,151 @@ public class MainActivity extends AppCompatActivity {
         return new File(getFilesDir(), "card_bg.jpg");
     }
 
-    private View buildTools() {
-        Theme theme = Theme.current(prefs());
-        ScrollView sv = new ScrollView(this);
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        int p = dp(20);
-        col.setPadding(p, dp(16), p, dp(24));
-        sv.addView(col);
-
-        addWithMargin(col, label("手機載具", 26, INK, Typeface.BOLD), 0, 12);
-
-        buildCarrierCard(col, theme);
-        buildStyleCard(col, theme);
-        buildShareCard(col);
-
-        LinearLayout setup = hard(CARD,16);
-        setup.addView(label("偏好與主畫面小工具",17,INK,Typeface.BOLD));
-        addWithMargin(setup, action("調整首頁偏好", CREAM, () -> open(newPreferences())),8,6);
-        androidx.appcompat.widget.SwitchCompat watch=new androidx.appcompat.widget.SwitchCompat(this);
-        watch.setText("降價自動通知");watch.setTextColor(INK);watch.setMinHeight(dp(48));watch.setChecked(priceWatches.enabled());
-        watch.setOnCheckedChangeListener((v,on)->{priceWatches.setEnabled(on);if(on)askPriceNotificationPermission();});
-        addWithMargin(setup,watch,0,6);
-        if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
-            addWithMargin(setup,action("允許價格通知",CARD,this::askPriceNotificationPermission),0,6);
-        addWithMargin(setup,caption("購物車和看過的商品降價時提醒；在商品頁開啟關注則漲跌都提醒。只在 App 同步價格時檢查；凌晨同步的提醒會延後。"),0,6);
-        if(Sync.isTest())addWithMargin(setup, action("到價提醒 · 本機試設", CREAM, () -> open(new Screen(ALERTS))),0,6);
-        addWithMargin(setup, caption("長按 Android 主畫面空白處，從「小工具」加入「手機載具條碼」。存好載具並開啟下方設定，桌面會直接顯示條碼。不會上傳，但能看到你桌面的人也能看到條碼。"),4,8);
+    private void openSetting(SettingsArea area){Screen next=new Screen(SETTING);next.area=area;open(next);}
+    private View buildSettingsHome(){
+        ScrollView scroll=page();LinearLayout body=column(scroll);
+        settingsGroup(body,"個人",SettingsArea.ACCOUNT,SettingsArea.APPEARANCE,SettingsArea.PRIVACY);
+        settingsGroup(body,"App 使用",SettingsArea.LEDGER,SettingsArea.NOTIFICATIONS,SettingsArea.RECOMMENDATIONS);
+        settingsGroup(body,"資料與工具",SettingsArea.DATA,SettingsArea.CARRIER,SettingsArea.SUPPORT);
+        return scroll;
+    }
+    private void settingsGroup(LinearLayout body,String title,SettingsArea... areas){
+        addWithMargin(body,heading(title,19),4,8);
+        LinearLayout group=hard(palette.card,12);
+        for(int i=0;i<areas.length;i++){
+            SettingsArea area=areas[i];LinearLayout item=row();item.setMinimumHeight(dp(54));item.setPadding(dp(3),dp(3),dp(3),dp(3));
+            ImageView badge=icon(area.icon,palette.ink);badge.setPadding(dp(7),dp(7),dp(7),dp(7));badge.setBackground(shape(palette.cream,0,12));
+            item.addView(badge,new LinearLayout.LayoutParams(dp(39),dp(39)));hspace(item,9);
+            LinearLayout titles=vertical();titles.addView(heading(area.label,16));titles.addView(caption(area.detail));weight(item,titles);
+            item.addView(icon(R.drawable.smk_arrow,palette.muted),new LinearLayout.LayoutParams(dp(18),dp(18)));
+            item.setBackground(ripple(palette.card,0,10));item.setContentDescription("設定："+area.label+"，"+area.detail);item.setOnClickListener(v->openSetting(area));
+            group.addView(item);
+            if(i+1<areas.length){View separator=new View(this);separator.setBackgroundColor(palette.border);LinearLayout.LayoutParams rule=new LinearLayout.LayoutParams(-1,dp(1));rule.leftMargin=dp(51);group.addView(separator,rule);}
+        }
+        addWithMargin(body,group,0,14);
+    }
+    private View buildSetting(){
+        ScrollView scroll=page();LinearLayout body=column(scroll);
+        if(screen.area==SettingsArea.CARRIER){buildCarrierSettings(body);return scroll;}
+        LinearLayout card=hard(palette.card,15);
+        switch(screen.area){
+            case ACCOUNT:
+                addWithMargin(card,heading("會員帳號",17),0,7);
+                card.addView(caption("不登入也能記帳、看好康及使用購物車。"));break;
+            case APPEARANCE: {
+                addWithMargin(card,heading("App 外觀",17),0,8);
+                AppAppearance.Mode selected=AppAppearance.mode(this);
+                for(AppAppearance.Mode mode:AppAppearance.Mode.values()){
+                    TextView choice=action(mode.label,mode==selected?palette.yellow:palette.card,()->{
+                        AppAppearance.preferences(this).edit().putString("mode",mode.name()).apply();
+                        getDelegate().setLocalNightMode(mode.delegate);renderHere();
+                    });choice.setSelected(mode==selected);addWithMargin(card,choice,0,6);
+                }
+                addWithMargin(card,caption("只改這支 Android 手機上的 App。桌面小工具的樣式另在「手機載具」設定。"),3,9);
+                divider(card);
+                addWithMargin(card,settingSwitch("減少動畫效果",AppAppearance.reduced(this),enabled->AppAppearance.preferences(this).edit().putBoolean("reduce",enabled).apply()),0,5);
+                card.addView(caption("開啟後不播放裝飾性彈跳和過場。"));break;
+            }
+            case PRIVACY:
+                addWithMargin(card,heading("本機資料",17),0,7);
+                card.addView(caption("帳本與載具只存在這支手機的 App 空間。"));break;
+            case LEDGER: {
+                addWithMargin(card,heading("常用記帳分類",17),0,6);
+                String[] options=new String[CATS.length+1];options[0]="未設定";System.arraycopy(CATS,0,options,1,CATS.length);
+                String selected=appPrefs().getString("quick_category","");
+                addWithMargin(card,action(selected.isEmpty()?"未設定":selected,palette.cream,()->{
+                    int current=Math.max(0,java.util.Arrays.asList(options).indexOf(selected));
+                    new AlertDialog.Builder(this).setTitle("常用記帳分類").setSingleChoiceItems(options,current,(dialog,index)->{
+                        appPrefs().edit().putString("quick_category",index==0?"":options[index]).apply();dialog.dismiss();renderHere();
+                    }).setNegativeButton("取消",null).show();
+                }),0,7);
+                card.addView(caption("設定後，這個分類會排在手勢記帳的第一格。"));
+                divider(card);addWithMargin(card,heading("每月網購預算",17),0,7);
+                addWithMargin(card,action(budget()>0?money(budget()):"未設定",palette.cream,this::editBudget),0,5);break;
+            }
+            case NOTIFICATIONS:
+                addWithMargin(card,settingSwitch("降價自動通知",priceWatches.enabled(),on->{priceWatches.setEnabled(on);if(on)askPriceNotificationPermission();}),0,5);
+                addWithMargin(card,caption("購物車和看過的商品降價時提醒；在商品頁開啟關注則漲跌都提醒。同步價格時檢查，凌晨的提醒會延後。"),0,6);
+                if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
+                    addWithMargin(card,action("允許價格通知",palette.card,this::askPriceNotificationPermission),0,5);
+                if(Sync.isTest())addWithMargin(card,action("到價提醒 · 本機試設",palette.cream,()->open(new Screen(ALERTS))),0,5);break;
+            case RECOMMENDATIONS:
+                addWithMargin(card,heading("首頁與好康偏好",17),0,7);
+                card.addView(caption("決定首頁先顯示的內容，設定只會保留在這支手機。"));
+                addWithMargin(card,action("調整首頁偏好",palette.cream,()->open(newPreferences())),8,5);
+                addWithMargin(card,action("重新回答偏好問答",palette.peach,()->open(new Screen(INTRO))),0,5);break;
+            case DATA:
+                addWithMargin(card,heading("這支手機上的資料",17),0,6);
+                addWithMargin(card,caption("記帳、購物車、載具與 App 設定存於這支手機。App 用來安排提醒的活躍時段不上傳。"),0,8);
+                addWithMargin(card,legalEntry("隱私權政策","資料怎麼存、會不會上傳",R.drawable.smk_guide,"privacy"),0,6);
+                addWithMargin(card,legalEntry("服務條款","服務範圍與分潤連結",R.drawable.smk_book,"terms"),0,6);
+                divider(card);addWithMargin(card,heading("商品資料",17),0,6);addWithMargin(card,caption(syncStatus()),0,7);
+                addWithMargin(card,action("立即同步價格",palette.cream,()->Sync.now(this,ok->{
+                    if(isFinishing()||isDestroyed())return;
+                    toast(ok?"已更新商品與價格":"這次同步沒有成功，稍後再試");
+                    if(ok){onRemoteUpdated();if(SETTING.equals(screen.kind)&&screen.area==SettingsArea.DATA)renderHere();}
+                })),0,5);break;
+            case SUPPORT:
+                addWithMargin(card,action("常見問題",palette.card,()->open(new Screen(FAQ))),0,6);
+                LinearLayout about=row();ImageView pig=new ImageView(this);pig.setImageResource(R.drawable.smk_piggy_badge);
+                pig.setContentDescription("存錢小豬吉祥物");about.addView(pig,new LinearLayout.LayoutParams(dp(54),dp(54)));hspace(about,10);
+                LinearLayout words=vertical();words.addView(heading("省錢屁孩日記",18));words.addView(caption("找好康、追降價，也記下日常開銷。"));weight(about,words);
+                divider(card);card.addView(about);addWithMargin(card,caption("購買按鈕可能開啟酷澎分潤連結。版本 "+BuildConfig.VERSION_NAME+"（"+BuildConfig.VERSION_CODE+"）"),6,5);break;
+            default:break;
+        }
+        addWithMargin(body,card,0,12);return scroll;
+    }
+    private void buildCarrierSettings(LinearLayout col){
+        Theme theme=Theme.current(prefs());
+        buildCarrierCard(col,theme);buildStyleCard(col,theme);buildShareCard(col);
+        LinearLayout setup=hard(palette.card,16);
+        addWithMargin(setup,heading("主畫面小工具",17),0,7);
+        addWithMargin(setup,caption("長按 Android 主畫面空白處，從「小工具」加入「手機載具條碼」。看得到你主畫面的人也能看見條碼。"),0,8);
         androidx.appcompat.widget.SwitchCompat show=new androidx.appcompat.widget.SwitchCompat(this);
-        show.setText("在主畫面顯示條碼");show.setTextColor(INK);show.setMinHeight(dp(50));
+        show.setText("在主畫面顯示條碼");show.setTextColor(palette.ink);show.setMinHeight(dp(50));
         show.setChecked(prefs().getBoolean(CarrierWidget.ENABLED,false));
         show.setOnCheckedChangeListener((v,on)->{prefs().edit().putBoolean(CarrierWidget.ENABLED,on).apply();CarrierWidget.refresh(this);if(on&&prefs().getString("carrier",null)==null)toast("先存載具，主畫面才會顯示條碼");});
         setup.addView(show);
         addWithMargin(setup,heading("桌面小工具外觀",16),8,4);
         addWithMargin(setup,caption("選你喜歡的風格，桌面會更新。條碼區固定白底黑條，底圖不會蓋到條碼。"),0,9);
         for(CarrierWidget.Skin o:CarrierWidget.Skin.values())addWithMargin(setup,widgetSkinPicker(o),0,6);
-        addWithMargin(setup,action("從手機選照片當底圖",CARD,this::pickWidgetPhoto),5,5);
-        if(CarrierWidget.photoFile(this).isFile())addWithMargin(setup,action("移除小工具照片",CREAM,()->{
+        addWithMargin(setup,action("從手機選照片當底圖",palette.card,this::pickWidgetPhoto),5,5);
+        if(CarrierWidget.photoFile(this).isFile())addWithMargin(setup,action("移除小工具照片",palette.cream,()->{
             if(CarrierWidget.photoFile(this).delete()){CarrierWidget.refresh(this);renderHere();}else toast("沒有移除成功，請再試一次");
         }),0,5);
         addWithMargin(setup,caption("可用內建底圖，或換自己的照片。照片只留手機，不會上傳。小工具太窄時請在桌面拉大。"),4,0);
         addWithMargin(col,setup,0,14);
 
-        LinearLayout about=hard(CARD,16);
-        LinearLayout aboutHeader=row();
-        aboutHeader.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView piggy=new ImageView(this);
-        piggy.setImageResource(R.drawable.smk_piggy_badge);
-        piggy.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        piggy.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        LinearLayout.LayoutParams piggyLayout=new LinearLayout.LayoutParams(dp(40),dp(40));
-        piggyLayout.rightMargin=dp(10);
-        aboutHeader.addView(piggy,piggyLayout);
-        weight(aboutHeader,label("條款與隱私",17,INK,Typeface.BOLD));
-        about.addView(aboutHeader);
-        addWithMargin(about,legalEntry("隱私權政策","資料怎麼存、會不會上傳",R.drawable.smk_guide,"privacy"),6,6);
-        addWithMargin(about,legalEntry("服務條款","使用範圍、範例資料與責任說明",R.drawable.smk_book,"terms"),0,6);
-        addWithMargin(about,caption("目前為範本文件，內容確認後會更新。版本 " + BuildConfig.VERSION_NAME + "。"),2,0);
-        addWithMargin(col,about,0,14);
-
-        LinearLayout data=hard(CARD,16);
-        data.addView(label("商品資料",17,INK,Typeface.BOLD));
-        addWithMargin(data,caption(syncStatus()),4,6);
-        addWithMargin(data,action("立即同步價格",CREAM,()->{toast("同步中，完成會告訴你");Sync.now(this,ok->{toast(ok?"已更新商品與價格":"這次同步沒有成功，稍後再試");if(ok){priceWatches.evaluate(Catalog.ALL,cart.keySet());renderHere();}});}),0,0);
-        addWithMargin(col,data,0,14);
-
-        // 消費明細匯入（未來功能）
-        LinearLayout future = card(16);
-        future.setAlpha(0.85f);
-        future.addView(label("發票消費明細匯入 · 規劃中", 16, INK, Typeface.BOLD));
-        addWithMargin(future, label("未來版本計畫連接財政部電子發票平台，把你歸戶後的發票消費明細匯進記帳。這需要官方整合與你的明確授權才會啟用，目前版本沒有這個功能，也不會讀取任何發票資料。", 12, MUTED, Typeface.NORMAL), 4, 0);
-        addWithMargin(col, future, 0, 12);
-
-        // 伺服器回報（未啟用）
-        LinearLayout report = card(16);
-        report.setAlpha(0.85f);
-        report.addView(label("伺服器回報 · 未啟用", 16, INK, Typeface.BOLD));
-        addWithMargin(report, label("之後如果架自己的伺服器，回報會採「先給你看、再決定傳不傳」：每次傳送前顯示完整內容讓你確認，預設不包含任何記帳、發票或條碼資料。目前版本沒有任何網路功能。", 12, MUTED, Typeface.NORMAL), 4, 0);
-        addWithMargin(col, report, 0, 12);
-
-        // 資安與隱私
-        LinearLayout sec = card(16);
-        sec.addView(label("資安與隱私", 16, INK, Typeface.BOLD));
-        addWithMargin(sec, label("・這個 App 沒有網路權限，也不參與系統雲端備份與換機轉移；記帳、條碼、樣式與圖片資料只留在手機。\n・無廣告、無追蹤、無付費牆。\n・資料存在手機內部儲存空間。\n・卡片背景目前支援靜態圖片；影片背景是規劃中的後續功能，這個版本不含。", 12, MUTED, Typeface.NORMAL), 4, 0);
-        addWithMargin(col, sec, 0, 12);
-
-        return sv;
+    }
+    private androidx.appcompat.widget.SwitchCompat settingSwitch(String title,boolean selected,java.util.function.Consumer<Boolean> changed){
+        androidx.appcompat.widget.SwitchCompat view=new androidx.appcompat.widget.SwitchCompat(this);
+        view.setText(title);view.setTextColor(palette.ink);view.setMinHeight(dp(48));view.setChecked(selected);
+        view.setOnCheckedChangeListener((viewButton,enabled)->changed.accept(enabled));return view;
+    }
+    private void editBudget(){
+        ScrollView scroll=page();LinearLayout form=column(scroll);EditText entry=targetField(budget());
+        entry.setHint("台幣整數，留空表示不設定");addWithMargin(form,entry,0,8);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("每月網購預算").setView(scroll).setNegativeButton("取消",null).setPositiveButton("儲存",null).create();
+        dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String raw=entry.getText().toString().trim();
+            if(!raw.isEmpty()&&(!raw.matches("[0-9]{1,7}")||Integer.parseInt(raw)==0)){entry.setError("請填大於 0 的台幣整數，或留空");return;}
+            appPrefs().edit().putInt("shopping_budget",raw.isEmpty()?0:Integer.parseInt(raw)).apply();dialog.dismiss();renderHere();
+        });
+    }
+    private String[] orderedExpenseCategories(){
+        String first=appPrefs().getString("quick_category","");
+        if(!java.util.Arrays.asList(CATS).contains(first))return CATS.clone();
+        return java.util.stream.Stream.concat(java.util.stream.Stream.of(first),java.util.Arrays.stream(CATS).filter(cat->!cat.equals(first))).toArray(String[]::new);
+    }
+    private View buildFaq(){
+        ScrollView scroll=page();LinearLayout body=column(scroll);
+        String[][] items={{"記帳資料存在哪裡？","記帳只存在這支手機。清除 App 資料或解除安裝會一併移除。"},
+            {"降價通知怎麼運作？","同步後，購物車與看過的商品降價時會提醒；商品頁可單獨開啟漲跌通知。"},
+            {"實際售價怎麼看？","在商品頁點「前往購買」。實際價格與庫存以商家為準，部分連結為分潤連結。"},
+            {"回顧去哪裡看？","在「記帳」開每週回顧，或在週、月、年統計中選該期間的回顧。"},
+            {"手機載具小工具安全嗎？","只有手動開啟才會在桌面顯示。看得到主畫面的人也看得到條碼。"}};
+        for(String[] entry:items){LinearLayout card=hard(palette.card,12);card.addView(heading(entry[0],15));addWithMargin(card,caption(entry[1]),5,1);addWithMargin(body,card,0,9);}
+        return scroll;
     }
 
     // ---------- 條碼卡（套用主題與背景圖；條碼區固定白底黑條） ----------
@@ -1009,11 +1076,11 @@ public class MainActivity extends AppCompatActivity {
             GradientDrawable wb = new GradientDrawable();
             wb.setColor(0xFFFFFFFF);
             wb.setCornerRadius(dp(10));
-            wb.setStroke(dp(1), BORDER);
+            wb.setStroke(dp(1), palette.border);
             box.setBackground(wb);
             box.setPadding(dp(12), dp(12), dp(12), dp(12));
             box.addView(barcode, new LinearLayout.LayoutParams(-1, dp(90)));
-            TextView codeText = label(saved, 18, INK, Typeface.BOLD);
+            TextView codeText = label(saved, 18, palette.ink, Typeface.BOLD);
             codeText.setGravity(Gravity.CENTER);
             codeText.setLetterSpacing(0.10f);
             addWithMargin(box, codeText, 6, 0);
@@ -1038,7 +1105,7 @@ public class MainActivity extends AppCompatActivity {
         inputRow.addView(input, new LinearLayout.LayoutParams(0, -2, 1f));
         TextView saveBtn = label("儲存", 14, 0xFFFFFFFF, Typeface.BOLD);
         GradientDrawable sbg = new GradientDrawable();
-        sbg.setColor(ACCENT);
+        sbg.setColor(palette.accent);
         sbg.setCornerRadius(dp(10));
         saveBtn.setBackground(sbg);
         saveBtn.setGravity(Gravity.CENTER);
@@ -1072,7 +1139,7 @@ public class MainActivity extends AppCompatActivity {
             addWithMargin(card, del, 8, 0);
         }
 
-        TextView apply = label("還沒有手機條碼？請向財政部電子發票整合服務平台申請。", 12, ACCENT, Typeface.BOLD);
+        TextView apply = label("還沒有手機條碼？請向財政部電子發票整合服務平台申請。", 12, palette.accent, Typeface.BOLD);
         addWithMargin(card, apply, 10, 0);
         addWithMargin(col, card, 0, 12);
     }
@@ -1081,8 +1148,8 @@ public class MainActivity extends AppCompatActivity {
 
     private void buildStyleCard(LinearLayout col, Theme current) {
         LinearLayout card = card(16);
-        card.addView(label("卡片樣式", 16, INK, Typeface.BOLD));
-        addWithMargin(card, label("換個心情。不管選哪種樣式，掃描用的條碼區永遠是白底黑條，方便店員掃描；尚未在門市實測。", 12, MUTED, Typeface.NORMAL), 4, 10);
+        card.addView(label("卡片樣式", 16, palette.ink, Typeface.BOLD));
+        addWithMargin(card, label("換個心情。不管選哪種樣式，掃描用的條碼區永遠是白底黑條，方便店員掃描；尚未在門市實測。", 12, palette.muted, Typeface.NORMAL), 4, 10);
 
         // 內建主題橫向選擇列
         HorizontalScrollView hsv = new HorizontalScrollView(this);
@@ -1103,7 +1170,7 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout imgRow = new LinearLayout(this);
         imgRow.setOrientation(LinearLayout.HORIZONTAL);
         imgRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView pick = pill("選擇裝置上的圖片", ACCENT, 0xFFFFFFFF);
+        TextView pick = pill("選擇裝置上的圖片", palette.accent, 0xFFFFFFFF);
         pick.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1119,7 +1186,7 @@ public class MainActivity extends AppCompatActivity {
         });
         imgRow.addView(pick);
         if (bgFile().exists()) {
-            TextView clear = label("移除背景圖片", 12, MUTED, Typeface.NORMAL);
+            TextView clear = label("移除背景圖片", 12, palette.muted, Typeface.NORMAL);
             clear.setPadding(dp(14), 0, 0, 0);
             clear.setOnClickListener(new View.OnClickListener() {
                 @Override
@@ -1143,7 +1210,7 @@ public class MainActivity extends AppCompatActivity {
                 preview.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(120)));
             }
         }
-        addWithMargin(card, label("支援 JPEG、PNG、WebP 等系統可解碼的常見圖片格式；圖片會縮小後存在手機本機，不會上傳。", 11, MUTED, Typeface.NORMAL), 8, 0);
+        addWithMargin(card, label("支援 JPEG、PNG、WebP 等系統可解碼的常見圖片格式；圖片會縮小後存在手機本機，不會上傳。", 11, palette.muted, Typeface.NORMAL), 8, 0);
         addWithMargin(col, card, 0, 12);
     }
 
@@ -1154,7 +1221,7 @@ public class MainActivity extends AppCompatActivity {
         GradientDrawable g = new GradientDrawable();
         g.setColor(t.cardBg);
         g.setCornerRadius(dp(12));
-        g.setStroke(dp(t.id.equals(current.id) ? 2 : 1), t.id.equals(current.id) ? ACCENT : BORDER);
+        g.setStroke(dp(t.id.equals(current.id) ? 2 : 1), t.id.equals(current.id) ? palette.accent : palette.border);
         chip.setBackground(g);
         chip.setPadding(dp(14), dp(10), dp(14), dp(10));
         chip.addView(label("Aa", 14, t.cardInk, Typeface.BOLD));
@@ -1185,7 +1252,7 @@ public class MainActivity extends AppCompatActivity {
         GradientDrawable g = new GradientDrawable();
         g.setColor(theme.cardBg);
         g.setCornerRadius(dp(16));
-        g.setStroke(dp(1), BORDER);
+        g.setStroke(dp(1), palette.border);
         return g;
     }
 
@@ -1193,12 +1260,12 @@ public class MainActivity extends AppCompatActivity {
 
     private void buildShareCard(LinearLayout col) {
         LinearLayout card = card(16);
-        card.addView(label("分享主題", 16, INK, Typeface.BOLD));
-        addWithMargin(card, label("主題檔是一段純文字（JSON），只記錄卡片的顏色設定，格式說明寫在 THEMES.md。不包含、也讀不到你的載具條碼、背景圖片或任何其他資料。", 12, MUTED, Typeface.NORMAL), 4, 10);
+        card.addView(label("分享主題", 16, palette.ink, Typeface.BOLD));
+        addWithMargin(card, label("主題檔是一段純文字（JSON），只記錄卡片的顏色設定，格式說明寫在 THEMES.md。不包含、也讀不到你的載具條碼、背景圖片或任何其他資料。", 12, palette.muted, Typeface.NORMAL), 4, 10);
 
         LinearLayout row1 = new LinearLayout(this);
         row1.setOrientation(LinearLayout.HORIZONTAL);
-        TextView share = pill("分享主題", ACCENT, 0xFFFFFFFF);
+        TextView share = pill("分享主題", palette.accent, 0xFFFFFFFF);
         share.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1215,7 +1282,7 @@ public class MainActivity extends AppCompatActivity {
         });
         row1.addView(share);
 
-        TextView save = pill("存成主題檔", CARD, ACCENT);
+        TextView save = pill("存成主題檔", palette.card, palette.accent);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-2, -2);
         slp.leftMargin = dp(10);
         save.setLayoutParams(slp);
@@ -1238,7 +1305,7 @@ public class MainActivity extends AppCompatActivity {
 
         LinearLayout row2 = new LinearLayout(this);
         row2.setOrientation(LinearLayout.HORIZONTAL);
-        TextView openFile = pill("從檔案匯入", CARD, ACCENT);
+        TextView openFile = pill("從檔案匯入", palette.card, palette.accent);
         openFile.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1254,7 +1321,7 @@ public class MainActivity extends AppCompatActivity {
         });
         row2.addView(openFile);
 
-        TextView paste = pill("貼上文字匯入", CARD, ACCENT);
+        TextView paste = pill("貼上文字匯入", palette.card, palette.accent);
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-2, -2);
         plp.leftMargin = dp(10);
         paste.setLayoutParams(plp);
@@ -1282,7 +1349,7 @@ public class MainActivity extends AppCompatActivity {
         input.setHint("把朋友分享的主題檔文字貼在這裡");
         input.setMinLines(3);
         input.setTextSize(13);
-        input.setTextColor(INK);
+        input.setTextColor(palette.ink);
         new AlertDialog.Builder(this)
                 .setTitle("匯入主題檔")
                 .setView(input)
@@ -1376,20 +1443,20 @@ public class MainActivity extends AppCompatActivity {
 
     private View widgetSkinPicker(CarrierWidget.Skin preset){
         boolean current=preset==CarrierWidget.skin(this);
-        LinearLayout line=row();line.setMinimumHeight(dp(66));line.setBackground(ripple(current?PEACH:CARD,current?ACCENT:BORDER,13));line.setPadding(dp(8),dp(6),dp(11),dp(6));
-        FrameLayout sample=new FrameLayout(this);sample.setBackground(shape(CREAM,0,9));sample.setClipToOutline(true);
+        LinearLayout line=row();line.setMinimumHeight(dp(66));line.setBackground(ripple(current?palette.peach:palette.card,current?palette.accent:palette.border,13));line.setPadding(dp(8),dp(6),dp(11),dp(6));
+        FrameLayout sample=new FrameLayout(this);sample.setBackground(shape(palette.cream,0,9));sample.setClipToOutline(true);
         ImageView art=new ImageView(this);art.setScaleType(ImageView.ScaleType.CENTER_CROP);
         Bitmap photo=preset==CarrierWidget.Skin.PHOTO?CarrierWidget.selectedPhoto(this):null;
         if(photo!=null)art.setImageBitmap(photo);else art.setImageResource(preset.art);
         art.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         sample.addView(art,new FrameLayout.LayoutParams(-1,-1));
-        ImageView fake=icon(R.drawable.smk_barcode,INK);fake.setBackground(shape(0xFFFFFFFF,0,4));fake.setPadding(dp(3),dp(1),dp(3),dp(1));
+        ImageView fake=icon(R.drawable.smk_barcode,palette.ink);fake.setBackground(shape(0xFFFFFFFF,0,4));fake.setPadding(dp(3),dp(1),dp(3),dp(1));
         FrameLayout.LayoutParams tile=new FrameLayout.LayoutParams(dp(57),dp(17),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);tile.bottomMargin=dp(5);sample.addView(fake,tile);
         line.addView(sample,new LinearLayout.LayoutParams(dp(72),dp(47)));hspace(line,12);
         LinearLayout wording=vertical();wording.addView(heading(preset.title,14));
         String desc=preset==CarrierWidget.Skin.PHOTO?(photo!=null?"自己的照片":"內建風景插畫，也能換照片"):preset==CarrierWidget.Skin.BRAND?"招牌黃底、手繪細線":"深棕底、暖色光帶";
         wording.addView(caption(desc));weight(line,wording);
-        if(current)line.addView(label("使用中",12,ACCENT,Typeface.BOLD));
+        if(current)line.addView(label("使用中",12,palette.accent,Typeface.BOLD));
         line.setContentDescription(preset.title+"，"+desc+(current?"，使用中":""));line.setSelected(current);
         line.setOnClickListener(v->{prefs().edit().putString(CarrierWidget.STYLE,preset.id).apply();CarrierWidget.refresh(this);renderHere();});
         return line;
@@ -1464,7 +1531,7 @@ public class MainActivity extends AppCompatActivity {
         GradientDrawable g = new GradientDrawable();
         g.setColor(bg);
         g.setCornerRadius(dp(10));
-        g.setStroke(dp(1), bg == CARD ? ACCENT : bg);
+        g.setStroke(dp(1), bg == palette.card ? palette.accent : bg);
         t.setBackground(g);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(14), dp(9), dp(14), dp(9));
@@ -1509,22 +1576,22 @@ public class MainActivity extends AppCompatActivity {
     private GradientDrawable shape(int fill,int edge,float radius){GradientDrawable g=new GradientDrawable();g.setColor(fill);g.setCornerRadius(dp(radius));if(edge!=0)g.setStroke(dp(1.5f),edge);return g;}
     private Drawable ripple(int fill,int edge,float r){return new RippleDrawable(ColorStateList.valueOf(0x22463A32),shape(fill,edge,r),null);}
     private Drawable hardBg(int fill,int r){
-        LayerDrawable d=new LayerDrawable(new Drawable[]{shape(INK,0,r),shape(fill,INK,r)});
+        LayerDrawable d=new LayerDrawable(new Drawable[]{shape(palette.shadow,0,r),shape(fill,palette.ink,r)});
         d.setLayerInset(0,dp(3),dp(4),0,0);d.setLayerInset(1,0,0,dp(3),dp(4));return d;
     }
     private LinearLayout hard(int fill,int pad){LinearLayout v=vertical();v.setBackground(hardBg(fill,16));v.setPadding(dp(pad),dp(pad),dp(pad+3),dp(pad+4));return v;}
     private TextView action(String text,int fill,Runnable call){
-        TextView t=label(text,14,fill==ACCENT?0xFFFFFFFF:INK,Typeface.BOLD);t.setGravity(Gravity.CENTER);
-        t.setMinHeight(dp(48));t.setPadding(dp(10),dp(8),dp(10),dp(8));t.setBackground(ripple(fill,INK,13));
+        TextView t=label(text,14,palette.textOn(fill),Typeface.BOLD);t.setGravity(Gravity.CENTER);
+        t.setMinHeight(dp(48));t.setPadding(dp(10),dp(8),dp(10),dp(8));t.setBackground(ripple(fill,palette.ink,13));
         if(call!=null)t.setOnClickListener(v->call.run());return t;
     }
     private ImageView icon(int res,int color){ImageView i=new ImageView(this);i.setImageResource(res);i.setColorFilter(color);i.setScaleType(ImageView.ScaleType.FIT_CENTER);i.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);return i;}
     private ScrollView page(){ScrollView s=new ScrollView(this);s.setFillViewport(false);s.setClipToPadding(false);s.setVerticalScrollBarEnabled(false);return s;}
     private LinearLayout column(ScrollView s){LinearLayout p=vertical();p.setPadding(dp(16),dp(10),dp(16),dp(22));s.addView(p,new ScrollView.LayoutParams(-1,-2));return p;}
-    private TextView heading(String s,int size){return label(s,size,INK,Typeface.BOLD);}
-    private TextView caption(String s){return label(s,13,MUTED,Typeface.NORMAL);}
-    private TextView banner(String s){TextView t=label(s,13,INK,Typeface.NORMAL);t.setBackground(shape(PEACH,0,12));t.setPadding(dp(13),dp(9),dp(13),dp(9));return t;}
-    private void divider(LinearLayout p){ View line=new View(this);line.setBackgroundColor(BORDER);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));lp.topMargin=dp(10);lp.bottomMargin=dp(7);p.addView(line,lp); }
+    private TextView heading(String s,int size){return label(s,size,palette.ink,Typeface.BOLD);}
+    private TextView caption(String s){return label(s,13,palette.muted,Typeface.NORMAL);}
+    private TextView banner(String s){TextView t=label(s,13,palette.ink,Typeface.NORMAL);t.setBackground(shape(palette.peach,0,12));t.setPadding(dp(13),dp(9),dp(13),dp(9));return t;}
+    private void divider(LinearLayout p){ View line=new View(this);line.setBackgroundColor(palette.border);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));lp.topMargin=dp(10);lp.bottomMargin=dp(7);p.addView(line,lp); }
     private void section(LinearLayout p,String text,String button,int fill,Runnable onClick){LinearLayout r=row();weight(r,heading(text,21));if(onClick!=null)r.addView(action(button,fill,onClick));addWithMargin(p,r,5,8);}
     private void beginEntry(Expense e,boolean edit){editingDraft=e;Screen next=new Screen(ADD);next.expenseId=edit&&e!=null?e.id:0;open(next);}
     private void expenseActions(Expense e){new AlertDialog.Builder(this).setTitle(e.cat+" · "+money(e.amount)).setItems(new String[]{"編輯這筆","刪除這筆"},(d,w)->{
@@ -1538,40 +1605,40 @@ public class MainActivity extends AppCompatActivity {
         ScrollView s=page();LinearLayout p=column(s);
         addWithMargin(p,heading("省錢屁孩日記",29),0,3);
         addWithMargin(p,caption("開 App 就能記一筆，再順手找好康。"),0,13);
-        LinearLayout m=hard(CARD,15);LinearLayout title=row();weight(title,heading("本月支出",17));TextView badge=caption("本機帳本");badge.setBackground(shape(CREAM,BORDER,14));badge.setPadding(dp(8),dp(4),dp(8),dp(4));title.addView(badge);m.addView(title);
+        LinearLayout m=hard(palette.card,15);LinearLayout title=row();weight(title,heading("本月支出",17));TextView badge=caption("本機帳本");badge.setBackground(shape(palette.cream,palette.border,14));badge.setPadding(dp(8),dp(4),dp(8),dp(4));title.addView(badge);m.addView(title);
         String prefix=new SimpleDateFormat("yyyy-MM", Locale.US).format(Calendar.getInstance().getTime());
         List<Expense> thisMonth=store.forMonth(prefix);
-        addWithMargin(m,label(money(ExpenseStore.total(thisMonth)),35,ACCENT,Typeface.BOLD),1,8);
+        addWithMargin(m,label(money(ExpenseStore.total(thisMonth)),35,palette.accent,Typeface.BOLD),1,8);
         if(budget()>0){double used=0;for(Expense e:thisMonth)if("購物".equals(e.cat))used+=e.amount;
             addWithMargin(m,caption("購物預算 "+money(budget())+" · 已記 "+money(used)),0,7);
         }
-        LinearLayout buttons=row();weight(buttons,action("＋ 記一筆",YELLOW,()->beginEntry(null,false)));hspace(buttons,8);weight(buttons,action("看月總覽",CARD,this::monthNow));m.addView(buttons);
+        LinearLayout buttons=row();weight(buttons,action("＋ 記一筆",palette.yellow,()->beginEntry(null,false)));hspace(buttons,8);weight(buttons,action("看月總覽",palette.card,this::monthNow));m.addView(buttons);
         divider(m);List<Expense> list=store.all();LinearLayout repeat=row();LinearLayout caption=vertical();caption.addView(heading("快速重記",15));caption.addView(caption(list.isEmpty()?"先存下一筆支出，就能快速重記。":"帶入上一筆的金額、分類，可改再存。"));weight(repeat,caption);
-        if(!list.isEmpty()){Expense e=list.get(0);TextView re=action(e.cat+" "+money(e.amount),CREAM,()->beginEntry(e,false));repeat.addView(re);}m.addView(repeat);
+        if(!list.isEmpty()){Expense e=list.get(0);TextView re=action(e.cat+" "+money(e.amount),palette.cream,()->beginEntry(e,false));repeat.addView(re);}m.addView(repeat);
         addWithMargin(p,m,0,13);
-        String g=goal();boolean deals="deals".equals(g);LinearLayout pref=hard(PEACH,15);LinearLayout preft=row();
-        weight(preft,heading(g.isEmpty()?"你的逛法：未設定":deals?"你的逛法：想挖好康":"你的逛法：想省錢",16));preft.addView(action("調整",CARD,()->open(newPreferences())));pref.addView(preft);
+        String g=goal();boolean deals="deals".equals(g);LinearLayout pref=hard(palette.peach,15);LinearLayout preft=row();
+        weight(preft,heading(g.isEmpty()?"你的逛法：未設定":deals?"你的逛法：想挖好康":"你的逛法：想省錢",16));preft.addView(action("調整",palette.card,()->open(newPreferences())));pref.addView(preft);
         pref.addView(caption(live()?(deals?"新上架與近期低價排在前面。可到偏好改排序。":"先看低於近 30 天高點的商品。可到偏好改排序。"):(deals?"同步後會把新收錄與近期低價排在前面。":"同步後先看低於近 30 天高點的商品。可到偏好改排序。")));addWithMargin(p,pref,0,12);
         addWithMargin(p,banner(live()?"價格由酷澎每小時同步，實際以酷澎結帳頁為準。":"尚未取得商品資料，連網後會同步。"),0,9);
         homeSection(p,deals);homeSection(p,!deals);return s;
     }
     private void homeSection(LinearLayout p,boolean deals){
-        section(p,deals?(live()?"新上架與近期低價":"新上架與近期低價"):(live()?"省錢選品":"省錢選品"),"逛全部",CARD,()->showTab(1));
+        section(p,deals?(live()?"新上架與近期低價":"新上架與近期低價"):(live()?"省錢選品":"省錢選品"),"逛全部",palette.card,()->showTab(1));
         List<Catalog.Product> products=Catalog.recommendations(null,deals?"deals":"save");
         if(preferredMask()!=0)products.sort(java.util.Comparator.comparing(pick->!preferred(pick)));
         int n=0;
         for(Catalog.Product product:products){if(deals&&!(product.newItem||product.limited))continue;
-            LinearLayout v=hard(CARD,10);LinearLayout r=row();r.addView(illustration(product,40),new LinearLayout.LayoutParams(dp(55),dp(57)));hspace(r,10);LinearLayout l=vertical();l.addView(heading(product.name,15));l.addView(label(money(product.price)+" "+priceWord(),15,ACCENT,Typeface.BOLD));weight(r,l);v.addView(r);v.setOnClickListener(x->openProduct(product));addWithMargin(p,v,0,8);if(++n==2)break;
+            LinearLayout v=hard(palette.card,10);LinearLayout r=row();r.addView(illustration(product,40),new LinearLayout.LayoutParams(dp(55),dp(57)));hspace(r,10);LinearLayout l=vertical();l.addView(heading(product.name,15));l.addView(label(money(product.price)+" "+priceWord(),15,palette.accent,Typeface.BOLD));weight(r,l);v.addView(r);v.setOnClickListener(x->openProduct(product));addWithMargin(p,v,0,8);if(++n==2)break;
         }
     }
     private View buildLedger(){
         ScrollView s=page();LinearLayout p=column(s);
         addWithMargin(p,heading("我的記帳",26),0,3);addWithMargin(p,caption("本機帳本，不用登入。"),0,12);
-        LinearLayout b=row();weight(b,action("＋ 記一筆",YELLOW,()->beginEntry(null,false)));hspace(b,8);weight(b,action("看月總覽",CARD,this::monthNow));addWithMargin(p,b,0,16);
-        addWithMargin(p,action("掃描紙本發票",CARD,()->open(new Screen(RECEIPT))),0,14);
+        LinearLayout b=row();weight(b,action("＋ 記一筆",palette.yellow,()->beginEntry(null,false)));hspace(b,8);weight(b,action("看月總覽",palette.card,this::monthNow));addWithMargin(p,b,0,16);
+        addWithMargin(p,action("掃描紙本發票",palette.card,()->open(new Screen(RECEIPT))),0,14);
         addWithMargin(p,quickLedger(),0,13);
-        addWithMargin(p,action("查看每週回顧",CARD,()->openReview(LedgerStats.Period.WEEK,0)),0,11);
-        section(p,"最近紀錄",null,CARD,null);List<Expense> all=store.all();if(all.isEmpty())p.addView(caption("還沒有紀錄，先記下今天的第一筆。"));else p.addView(caption("點選一筆就能編輯或刪除。"));
+        addWithMargin(p,action("查看每週回顧",palette.card,()->openReview(LedgerStats.Period.WEEK,0)),0,11);
+        section(p,"最近紀錄",null,palette.card,null);List<Expense> all=store.all();if(all.isEmpty())p.addView(caption("還沒有紀錄，先記下今天的第一筆。"));else p.addView(caption("點選一筆就能編輯或刪除。"));
         for(int i=0;i<Math.min(30,all.size());i++)p.addView(entryRow(all.get(i),true));return s;
     }
     private static final String[] PLACES={"千位","百位","十位","個位"};
@@ -1583,15 +1650,15 @@ public class MainActivity extends AppCompatActivity {
     }
     private View quickLedger(){
         FrameLayout layer=new FrameLayout(this);
-        LinearLayout face=hard(CARD,15);layer.addView(face,new FrameLayout.LayoutParams(-1,-2));
-        RadialEntryFan fan=new RadialEntryFan(this,CARD,INK,ACCENT,YELLOW);
+        LinearLayout face=hard(palette.card,15);layer.addView(face,new FrameLayout.LayoutParams(-1,-2));
+        RadialEntryFan fan=new RadialEntryFan(this,palette.card,palette.ink,palette.accent,palette.yellow);
         layer.addView(fan,new FrameLayout.LayoutParams(-1,-1));
         addWithMargin(face,heading("滑一下，記一筆",17),0,8);
         EditText amount=new EditText(this);
-        amount.setSingleLine(true);amount.setTextSize(20);amount.setTextColor(INK);
+        amount.setSingleLine(true);amount.setTextSize(20);amount.setTextColor(palette.ink);
         amount.setInputType(InputType.TYPE_CLASS_NUMBER);
         amount.setFilters(new InputFilter[]{new InputFilter.LengthFilter(9)});
-        amount.setBackground(shape(CREAM,BORDER,11));amount.setPadding(dp(12),0,dp(12),0);amount.setMinHeight(dp(48));
+        amount.setBackground(shape(palette.cream,palette.border,11));amount.setPadding(dp(12),0,dp(12),0);amount.setMinHeight(dp(48));
         amount.setHint("NT$ 金額");amount.setContentDescription("手勢記帳金額，台幣整數");amount.setText(screen.quickAmount);
         addWithMargin(face,amount,0,7);
         TextView result=caption(screen.quickSaved==null?"":screen.quickSaved);
@@ -1603,7 +1670,7 @@ public class MainActivity extends AppCompatActivity {
             amount.setText(next==0?"":Integer.toString(next));
         };
         for(int i=0;i<4;i++){
-            int place=i;TextView button=action("",CREAM,()->new AlertDialog.Builder(this).setTitle(PLACES[place])
+            int place=i;TextView button=action("",palette.cream,()->new AlertDialog.Builder(this).setTitle(PLACES[place])
                 .setItems(DIGITS,(d,index)->setDigit.accept(place,index)).setNegativeButton("取消",null).show());
             dials[i]=button;weight(number,button);if(i<3)hspace(number,6);
             bindFan(button,face,fan,DIGITS,PLACES[place],null,true,index->{if(index>=0)setDigit.accept(place,index);});
@@ -1622,12 +1689,13 @@ public class MainActivity extends AppCompatActivity {
             public void afterTextChanged(Editable text){}
         });
         addWithMargin(face,number,0,8);
+        String[] ordered=orderedExpenseCategories();
         for(int r=0;r<3;r++){
             LinearLayout chips=row();
             for(int c=0;c<6;c++){
-                String cat=CATS[r*6+c];String[] detail=ExpenseCategories.details(cat);
+                String cat=ordered[r*6+c];String[] detail=ExpenseCategories.details(cat);
                 String[] choices=java.util.Arrays.copyOf(detail,detail.length+1);choices[detail.length]="不分細";
-                TextView chip=action(cat,CARD,()->saveQuick(amount,result,cat,null));
+                TextView chip=action(cat,palette.card,()->saveQuick(amount,result,cat,null));
                 chip.setTextSize(12);chip.setPadding(dp(2),0,dp(2),0);chip.setMaxLines(2);
                 chip.setContentDescription("手勢記帳 "+cat);
                 weight(chips,chip);if(c<5)hspace(chips,3);
@@ -1696,11 +1764,11 @@ public class MainActivity extends AppCompatActivity {
         ReviewPlayer player=new ReviewPlayer(this,story,owner.reviewIndex,index->owner.reviewIndex=index);
         layout.addView(player,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout step=row();
-        weight(step,action("上一段",CARD,()->player.step(-1)));hspace(step,5);
-        weight(step,action("播放／暫停",CARD,()->player.pause(!player.paused())));hspace(step,5);weight(step,action("下一段",CARD,()->player.step(1)));
+        weight(step,action("上一段",palette.card,()->player.step(-1)));hspace(step,5);
+        weight(step,action("播放／暫停",palette.card,()->player.pause(!player.paused())));hspace(step,5);weight(step,action("下一段",palette.card,()->player.step(1)));
         addWithMargin(layout,step,5,5);
-        TextView image=action("分享這段成圖片",YELLOW,null);
-        TextView movie=action("分享完整影片",CARD,null);
+        TextView image=action("分享這段成圖片",palette.yellow,null);
+        TextView movie=action("分享完整影片",palette.card,null);
         image.setOnClickListener(v->queueReviewExport(owner,player,image,movie,false));
         movie.setOnClickListener(v->queueReviewExport(owner,player,image,movie,true));
         addWithMargin(layout,image,0,5);
@@ -1769,11 +1837,11 @@ public class MainActivity extends AppCompatActivity {
         Screen owner=screen;
         android.app.Dialog dialog=new android.app.Dialog(this);
         receiptScanner=dialog;
-        LinearLayout layout=vertical();layout.setBackgroundColor(BG);layout.setPadding(dp(16),dp(14),dp(16),dp(16));
+        LinearLayout layout=vertical();layout.setBackgroundColor(palette.bg);layout.setPadding(dp(16),dp(14),dp(16),dp(16));
         LinearLayout header=row();LinearLayout titles=vertical();titles.addView(heading("掃描紙本發票",22));titles.addView(caption("左右兩個 QR Code 一起入鏡"));weight(header,titles);
-        TextView cross=action("×",PEACH,dialog::dismiss);cross.setContentDescription("取消掃描");header.addView(cross,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        TextView cross=action("×",palette.peach,dialog::dismiss);cross.setContentDescription("取消掃描");header.addView(cross,new LinearLayout.LayoutParams(dp(48),dp(48)));
         addWithMargin(layout,header,0,12);
-        FrameLayout camera=new FrameLayout(this);camera.setBackground(shape(0xFF181611,INK,15));camera.setClipToOutline(true);
+        FrameLayout camera=new FrameLayout(this);camera.setBackground(shape(0xFF181611,palette.ink,15));camera.setClipToOutline(true);
         android.view.TextureView texture=new android.view.TextureView(this);
         texture.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         camera.addView(texture,new FrameLayout.LayoutParams(-1,-1));
@@ -1782,7 +1850,7 @@ public class MainActivity extends AppCompatActivity {
             @Override protected void onDraw(Canvas canvas){
                 float w=getWidth()-2*dp(22),h=w/2f;if(w<=0||h>getHeight())return;
                 float top=(getHeight()-h)/2f;
-                line.setColor(YELLOW);line.setStyle(Paint.Style.STROKE);line.setStrokeWidth(dp(2));
+                line.setColor(palette.yellow);line.setStyle(Paint.Style.STROKE);line.setStrokeWidth(dp(2));
                 line.setPathEffect(new android.graphics.DashPathEffect(new float[]{dp(8),dp(6)},0));
                 canvas.drawRoundRect(dp(22),top,dp(22)+w,top+h,dp(12),dp(12),line);
             }
@@ -1841,18 +1909,18 @@ public class MainActivity extends AppCompatActivity {
         if(route.receiptBusy){addWithMargin(column,caption("正在讀取照片中的 QR Code…"),0,9);return scroll;}
         ReceiptQr receipt=route.receipt;
         if(receipt==null){
-            addWithMargin(column,action("一次掃兩個 QR Code",YELLOW,this::launchReceiptCamera),0,9);
-            addWithMargin(column,action("從相簿選發票",CARD,this::chooseReceiptPhoto),0,9);
+            addWithMargin(column,action("一次掃兩個 QR Code",palette.yellow,this::launchReceiptCamera),0,9);
+            addWithMargin(column,action("從相簿選發票",palette.card,this::chooseReceiptPhoto),0,9);
             return scroll;
         }
-        LinearLayout total=hard(CARD,14);total.addView(caption("發票總額"));
+        LinearLayout total=hard(palette.card,14);total.addView(caption("發票總額"));
         addWithMargin(total,heading(money(receipt.total),25),3,4);total.addView(caption(receipt.number+" · "+receipt.date));
         if(!receipt.complete)addWithMargin(total,caption("讀到 "+receipt.items.size()+" / "+receipt.expectedCount+" 項；品項不完整或合計不符，只能記總額。"),4,0);
         addWithMargin(column,total,0,13);
         if(receipt.complete){
             LinearLayout modes=row();
-            weight(modes,action("逐項分類",route.receiptByItems?YELLOW:CARD,()->{route.receiptByItems=true;renderHere();}));hspace(modes,8);
-            weight(modes,action("整張分類",route.receiptByItems?CARD:YELLOW,()->{route.receiptByItems=false;renderHere();}));
+            weight(modes,action("逐項分類",route.receiptByItems?palette.yellow:palette.card,()->{route.receiptByItems=true;renderHere();}));hspace(modes,8);
+            weight(modes,action("整張分類",route.receiptByItems?palette.card:palette.yellow,()->{route.receiptByItems=false;renderHere();}));
             addWithMargin(column,modes,0,10);
         }
         List<Spinner> selected=new ArrayList<>();
@@ -1860,13 +1928,13 @@ public class MainActivity extends AppCompatActivity {
         int count=route.receiptByItems?receipt.items.size():1;
         for(int i=0;i<count;i++){
             ReceiptQr.Item item=route.receiptByItems?receipt.items.get(i):null;
-            LinearLayout card=hard(CARD,12);card.addView(heading(item==null?"整張分類":item.name,16));
+            LinearLayout card=hard(palette.card,12);card.addView(heading(item==null?"整張分類":item.name,16));
             if(item!=null)addWithMargin(card,caption(money(item.amount)),3,2);
             Spinner category=spinner(choices,0);category.setContentDescription(item==null?"整張發票分類":item.name+" 分類");
             card.addView(category);selected.add(category);addWithMargin(column,card,0,10);
         }
         addWithMargin(column,caption("逐項和整張只能擇一，按下確認才會入帳。"),0,8);
-        addWithMargin(column,action("確認入帳 "+money(receipt.total),YELLOW,()->{
+        addWithMargin(column,action("確認入帳 "+money(receipt.total),palette.yellow,()->{
             List<String> categories=new ArrayList<>();
             for(Spinner field:selected){int choice=field.getSelectedItemPosition();if(choice<1){toast("請先確認分類");return;}categories.add(choices[choice]);}
             switch(store.saveReceipt(receipt,route.receiptByItems,categories)){
@@ -1875,7 +1943,7 @@ public class MainActivity extends AppCompatActivity {
                 default:toast("未能儲存，沒有加入任何品項。");break;
             }
         }),0,8);
-        addWithMargin(column,action("重新掃描發票",CARD,()->{route.receipt=null;route.receiptMessage=null;renderHere();}),0,10);
+        addWithMargin(column,action("重新掃描發票",palette.card,()->{route.receipt=null;route.receiptMessage=null;renderHere();}),0,10);
         return scroll;
     }
     private boolean questionScreen(){return INTRO.equals(screen.kind)||PREF.equals(screen.kind)||CONSENT.equals(screen.kind);}
@@ -1893,44 +1961,44 @@ public class MainActivity extends AppCompatActivity {
     private View buildPreference(boolean intro){
         ScrollView s=page();LinearLayout p=column(s);int step=screen.prefStep;
         LinearLayout progress=row();weight(progress,heading("偏好設定  "+(step+1)+" / 3",15));
-        if(intro)progress.addView(action("先跳過",CARD,()->{screen.prefGoal="";screen.prefCats=0;screen.prefBudget="";finishPreferences(false);}));
+        if(intro)progress.addView(action("先跳過",palette.card,()->{screen.prefGoal="";screen.prefCats=0;screen.prefBudget="";finishPreferences(false);}));
         addWithMargin(p,progress,5,7);LinearLayout markers=row();
-        for(int i=0;i<3;i++){View v=new View(this);v.setBackground(shape(i<=step?YELLOW:CREAM,i==step?INK:0,8));markers.addView(v,new LinearLayout.LayoutParams(0,dp(7),1));if(i<2)hspace(markers,6);}addWithMargin(p,markers,0,22);
+        for(int i=0;i<3;i++){View v=new View(this);v.setBackground(shape(i<=step?palette.yellow:palette.cream,i==step?palette.ink:0,8));markers.addView(v,new LinearLayout.LayoutParams(0,dp(7),1));if(i<2)hspace(markers,6);}addWithMargin(p,markers,0,22);
         if(step==0){
             addWithMargin(p,heading("你下載這個 App，最想做什麼？",28),0,8);
             addWithMargin(p,caption("這個答案決定首頁先看到哪一區，之後可在設定修改。"),0,16);
             addWithMargin(p,choice("想省錢","先看價格走勢與近期低價",R.drawable.smk_book,"save"),0,10);
             addWithMargin(p,choice("想挖好康","先看新上架和限時優惠",R.drawable.smk_gift,"deals"),0,12);
-            addWithMargin(p,action("這題先不選",CARD,()->{screen.prefGoal="";moveQuestion(1);}),0,8);
+            addWithMargin(p,action("這題先不選",palette.card,()->{screen.prefGoal="";moveQuestion(1);}),0,8);
         }else if(step==1){
             addWithMargin(p,heading("你想先逛哪些分類？",28),0,8);
             addWithMargin(p,caption("可以複選。選過的分類會在首頁各區優先出現。"),0,14);
             for(int i=1;i<Catalog.CATEGORIES.length;i+=2){
                 LinearLayout pair=row();for(int j=i;j<i+2&&j<Catalog.CATEGORIES.length;j++){
                     int bit=1<<(j-1);boolean checked=(screen.prefCats&bit)!=0;
-                    TextView chip=action(Catalog.CATEGORIES[j],checked?YELLOW:CARD,()->{screen.prefCats^=bit;renderHere();});
+                    TextView chip=action(Catalog.CATEGORIES[j],checked?palette.yellow:palette.card,()->{screen.prefCats^=bit;renderHere();});
                     chip.setSelected(checked);chip.setContentDescription(Catalog.CATEGORIES[j]+(checked?"，已選取":"，未選取"));
                     weight(pair,chip);if(j==i)hspace(pair,8);
                 }addWithMargin(p,pair,0,8);
             }
-            addWithMargin(p,action("下一步",YELLOW,()->moveQuestion(2)),6,9);
-            addWithMargin(p,action("這題先不選",CARD,()->{screen.prefCats=0;moveQuestion(2);}),0,8);
+            addWithMargin(p,action("下一步",palette.yellow,()->moveQuestion(2)),6,9);
+            addWithMargin(p,action("這題先不選",palette.card,()->{screen.prefCats=0;moveQuestion(2);}),0,8);
         }else{
             addWithMargin(p,heading("每月購物想抓多少預算？",28),0,8);
             addWithMargin(p,caption("選填。首頁只會對照你在帳本記成「購物」的金額，不會自動扣款，也不會發出超支通知。"),0,14);
-            LinearLayout fieldBox=hard(CARD,14);fieldBox.addView(caption("每月購物預算（台幣）"));
+            LinearLayout fieldBox=hard(palette.card,14);fieldBox.addView(caption("每月購物預算（台幣）"));
             EditText input=new EditText(this);preferenceBudgetField=input;input.setInputType(InputType.TYPE_CLASS_NUMBER);input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(7)});
             input.setText(screen.prefBudget);input.setHint("例如 3,000 元，請輸入純數字");input.setContentDescription("每月購物預算，台幣");input.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING|EditorInfo.IME_ACTION_DONE);
             fieldBox.addView(input,new LinearLayout.LayoutParams(-1,dp(57)));addWithMargin(p,fieldBox,0,12);
-            addWithMargin(p,action(intro?"完成，開始使用":"儲存偏好",YELLOW,()->finishPreferences(true)),0,9);
-            addWithMargin(p,action("不設定預算，完成",CARD,()->{screen.prefBudget="";finishPreferences(false);}),0,8);
+            addWithMargin(p,action(intro?"完成，開始使用":"儲存偏好",palette.yellow,()->finishPreferences(true)),0,9);
+            addWithMargin(p,action("不設定預算，完成",palette.card,()->{screen.prefBudget="";finishPreferences(false);}),0,8);
         }
         addWithMargin(p,banner("答案只存在這支手機，之後可從「設定」修改。"),8,4);return s;
     }
     private View choice(String title,String subtitle,int res,String value){
-        boolean chosen=value.equals(screen.prefGoal);LinearLayout h=hard(chosen?PEACH:CARD,16);LinearLayout r=row();
-        ImageView i=icon(res,INK);i.setBackground(shape(chosen?YELLOW:CREAM,0,13));i.setPadding(dp(9),dp(9),dp(9),dp(9));r.addView(i,new LinearLayout.LayoutParams(dp(45),dp(45)));hspace(r,12);
-        LinearLayout t=vertical();t.addView(heading(title,20));t.addView(caption(subtitle));weight(r,t);r.addView(icon(R.drawable.smk_arrow,MUTED),new LinearLayout.LayoutParams(dp(23),dp(23)));h.addView(r);
+        boolean chosen=value.equals(screen.prefGoal);LinearLayout h=hard(chosen?palette.peach:palette.card,16);LinearLayout r=row();
+        ImageView i=icon(res,palette.ink);i.setBackground(shape(chosen?palette.yellow:palette.cream,0,13));i.setPadding(dp(9),dp(9),dp(9),dp(9));r.addView(i,new LinearLayout.LayoutParams(dp(45),dp(45)));hspace(r,12);
+        LinearLayout t=vertical();t.addView(heading(title,20));t.addView(caption(subtitle));weight(r,t);r.addView(icon(R.drawable.smk_arrow,palette.muted),new LinearLayout.LayoutParams(dp(23),dp(23)));h.addView(r);
         h.setSelected(chosen);h.setOnClickListener(v->{screen.prefGoal=value;moveQuestion(1);});return h;
     }
     private void finishPreferences(boolean readField){
@@ -1949,12 +2017,12 @@ public class MainActivity extends AppCompatActivity {
         addWithMargin(p,banner(live()?"商品與價格來自酷澎，每小時同步；點進商品可用分潤連結購買。":"商品資料尚未同步；好康日曆會另外讀取網站優惠。"),0,12);
         addWithMargin(p,heading("今天想逛什麼？",26),0,4);
         addWithMargin(p,caption("挑一個類型進去，或繼續往下滑看商品。"),0,12);
-        for(int i=0;i<Catalog.TOPICS.length;i++){final int topic=i;LinearLayout c=hard(CARD,10);LinearLayout r=row();
-            ImageView iv=icon(Catalog.TOPIC_ICONS[i],INK);iv.setBackground(shape(YELLOW,0,10));iv.setPadding(dp(7),dp(7),dp(7),dp(7));r.addView(iv,new LinearLayout.LayoutParams(dp(39),dp(39)));hspace(r,11);
+        for(int i=0;i<Catalog.TOPICS.length;i++){final int topic=i;LinearLayout c=hard(palette.card,10);LinearLayout r=row();
+            ImageView iv=icon(Catalog.TOPIC_ICONS[i],palette.ink);iv.setBackground(shape(palette.yellow,0,10));iv.setPadding(dp(7),dp(7),dp(7),dp(7));r.addView(iv,new LinearLayout.LayoutParams(dp(39),dp(39)));hspace(r,11);
             LinearLayout info=vertical();info.addView(heading(Catalog.TOPICS[i],16));info.addView(caption(Catalog.TOPIC_NOTES[i]));weight(r,info);
-            r.addView(icon(R.drawable.smk_arrow,INK),new LinearLayout.LayoutParams(dp(21),dp(24)));c.addView(r);c.setOnClickListener(v->{Screen next=new Screen(TOPIC);next.cat=topic;open(next);});addWithMargin(p,c,0,7);
+            r.addView(icon(R.drawable.smk_arrow,palette.ink),new LinearLayout.LayoutParams(dp(21),dp(24)));c.addView(r);c.setOnClickListener(v->{Screen next=new Screen(TOPIC);next.cat=topic;open(next);});addWithMargin(p,c,0,7);
         }
-        section(p,"探索商品","篩選與排序",CARD,this::filter);
+        section(p,"探索商品","篩選與排序",palette.card,this::filter);
         categoryRail(p);
         if(screen.cat<0||screen.cat>=Catalog.CATEGORIES.length)screen.cat=0;
         if(screen.cat!=0||screen.lowOnly||screen.sort!=0)addWithMargin(p,caption(Catalog.CATEGORIES[screen.cat]+" · "+Catalog.SORTS[screen.sort]+(screen.lowOnly?" · 近 30 天最低":"")),0,7);
@@ -1964,7 +2032,7 @@ public class MainActivity extends AppCompatActivity {
     }
     private void categoryRail(LinearLayout p){
         HorizontalScrollView h=new HorizontalScrollView(this);h.setHorizontalScrollBarEnabled(false);LinearLayout rail=row();h.addView(rail);
-        for(int i=0;i<Catalog.CATEGORIES.length;i++){int cat=i;TextView chip=action(Catalog.CATEGORIES[i],screen.cat==i?YELLOW:CARD,()->{
+        for(int i=0;i<Catalog.CATEGORIES.length;i++){int cat=i;TextView chip=action(Catalog.CATEGORIES[i],screen.cat==i?palette.yellow:palette.card,()->{
             if(screen.cat==cat)return; screen.cat=cat;screen.shown=0;hideKeyboard();renderHere();
         });rail.addView(chip);hspace(rail,6);if(i==screen.cat&&i>0)chip.post(()->h.smoothScrollTo(Math.max(0,chip.getLeft()-dp(12)),0));}addWithMargin(p,h,0,10);
     }
@@ -1984,20 +2052,20 @@ public class MainActivity extends AppCompatActivity {
         Screen next=new Screen(DETAIL);next.id=p.id;open(next);
     }
     private LinearLayout illustration(Catalog.Product p,int iconSize){
-        LinearLayout tile=row();tile.setGravity(Gravity.CENTER);tile.setBackground(shape(p.icon==R.drawable.smk_compact||p.icon==R.drawable.smk_shirt?PEACH:CREAM,0,12));
+        LinearLayout tile=row();tile.setGravity(Gravity.CENTER);tile.setBackground(shape(p.icon==R.drawable.smk_compact||p.icon==R.drawable.smk_shirt?palette.peach:palette.cream,0,12));
         if(p.imageUrl!=null){
             ImageView photo=new ImageView(this);photo.setScaleType(ImageView.ScaleType.CENTER_INSIDE);photo.setImageResource(p.icon);
             photo.setContentDescription(p.name);tile.setClipToOutline(true);
             NetImage.load(this,p.imageUrl,photo);
             tile.addView(photo,new LinearLayout.LayoutParams(-1,-1));return tile;
         }
-        tile.addView(icon(p.icon,INK),new LinearLayout.LayoutParams(dp(iconSize),dp(iconSize)));return tile;
+        tile.addView(icon(p.icon,palette.ink),new LinearLayout.LayoutParams(dp(iconSize),dp(iconSize)));return tile;
     }
     private View gridCell(Catalog.Product product){
-        LinearLayout card=hard(CARD,8);
+        LinearLayout card=hard(palette.card,8);
         card.addView(illustration(product,32),new LinearLayout.LayoutParams(-1,dp(62)));
         TextView name=heading(product.name,14);name.setMinLines(2);name.setMaxLines(3);name.setEllipsize(android.text.TextUtils.TruncateAt.END);addWithMargin(card,name,5,4);
-        card.addView(label(money(product.price)+" "+priceWord(),14,ACCENT,Typeface.BOLD));
+        card.addView(label(money(product.price)+" "+priceWord(),14,palette.accent,Typeface.BOLD));
         card.setContentDescription(product.name+"，"+priceWord()+" "+money(product.price));card.setOnClickListener(v->openProduct(product));return card;
     }
     private static final int PAGE_SIZE=8;
@@ -2027,10 +2095,10 @@ public class MainActivity extends AppCompatActivity {
     }
     private View buildSearch(){
         ScrollView s=page();LinearLayout p=column(s);
-        EditText input=new EditText(this);activeSearch=input;input.setSingleLine(true);input.setTextSize(16);input.setTextColor(INK);input.setHintTextColor(MUTED);input.setHint("搜尋商品、品牌或分類");
-        input.setPadding(dp(13),dp(10),dp(13),dp(10));input.setMinHeight(dp(50));input.setBackground(shape(CARD,ACCENT,14));input.setInputType(InputType.TYPE_CLASS_TEXT);input.setImeOptions(EditorInfo.IME_ACTION_SEARCH|EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        EditText input=new EditText(this);activeSearch=input;input.setSingleLine(true);input.setTextSize(16);input.setTextColor(palette.ink);input.setHintTextColor(palette.muted);input.setHint("搜尋商品、品牌或分類");
+        input.setPadding(dp(13),dp(10),dp(13),dp(10));input.setMinHeight(dp(50));input.setBackground(shape(palette.card,palette.accent,14));input.setInputType(InputType.TYPE_CLASS_TEXT);input.setImeOptions(EditorInfo.IME_ACTION_SEARCH|EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(70)});input.setText(screen.query);input.setSelection(input.length());
-        LinearLayout field=row();weight(field,input);hspace(field,6);TextView clear=action("清空",CARD,()->{input.setText("");focusSearch();});field.addView(clear);clear.setVisibility(input.length()>0?View.VISIBLE:View.GONE);addWithMargin(p,field,0,9);
+        LinearLayout field=row();weight(field,input);hspace(field,6);TextView clear=action("清空",palette.card,()->{input.setText("");focusSearch();});field.addView(clear);clear.setVisibility(input.length()>0?View.VISIBLE:View.GONE);addWithMargin(p,field,0,9);
         addWithMargin(p,banner(live()?"搜尋已同步的酷澎商品目錄（每小時更新）。":"目前尚未取得商品目錄，連網同步後即可搜尋。"),0,12);
         LinearLayout result=vertical();p.addView(result);
         Runnable refresh=()->{clear.setVisibility(input.length()>0?View.VISIBLE:View.GONE);searchResults(result,s,input);};refresh.run();
@@ -2042,49 +2110,49 @@ public class MainActivity extends AppCompatActivity {
     private void searchResults(LinearLayout out,ScrollView s,EditText field){
         out.removeAllViews();String q=screen.query.trim();
         if(q.isEmpty()){
-            section(out,"最近搜尋",recentSearch.isEmpty()?null:"清除",CARD,recentSearch.isEmpty()?null:()->{recentSearch.clear();appPrefs().edit().remove("recent").apply();searchResults(out,s,field);});
+            section(out,"最近搜尋",recentSearch.isEmpty()?null:"清除",palette.card,recentSearch.isEmpty()?null:()->{recentSearch.clear();appPrefs().edit().remove("recent").apply();searchResults(out,s,field);});
             if(recentSearch.isEmpty())addWithMargin(out,caption("沒有最近搜尋。搜尋紀錄只存在這支手機。"),0,9);
-            else{LinearLayout c=hard(CARD,9);for(String term:recentSearch){TextView t=action(term,CARD,()->submitKeyword(field,term));addWithMargin(c,t,0,5);}addWithMargin(out,c,0,8);}
-            section(out,live()?"推薦關鍵字":"推薦關鍵字",null,CARD,null);HorizontalScrollView rail=new HorizontalScrollView(this);rail.setHorizontalScrollBarEnabled(false);LinearLayout r=row();rail.addView(r);
-            for(String k:Catalog.SUGGESTIONS){r.addView(action(k,r.getChildCount()==0?YELLOW:CARD,()->submitKeyword(field,k)));hspace(r,6);}addWithMargin(out,rail,0,8);
+            else{LinearLayout c=hard(palette.card,9);for(String term:recentSearch){TextView t=action(term,palette.card,()->submitKeyword(field,term));addWithMargin(c,t,0,5);}addWithMargin(out,c,0,8);}
+            section(out,live()?"推薦關鍵字":"推薦關鍵字",null,palette.card,null);HorizontalScrollView rail=new HorizontalScrollView(this);rail.setHorizontalScrollBarEnabled(false);LinearLayout r=row();rail.addView(r);
+            for(String k:Catalog.SUGGESTIONS){r.addView(action(k,r.getChildCount()==0?palette.yellow:palette.card,()->submitKeyword(field,k)));hspace(r,6);}addWithMargin(out,rail,0,8);
         }else{
-            section(out,"搜尋結果","篩選與排序",CARD,this::filter);
+            section(out,"搜尋結果","篩選與排序",palette.card,this::filter);
             if(screen.cat!=0||screen.sort!=0||screen.lowOnly)addWithMargin(out,caption(Catalog.CATEGORIES[screen.cat]+" · "+Catalog.SORTS[screen.sort]+(screen.lowOnly?" · 近 30 天最低":"")),0,5);
             List<Catalog.Product> products=Catalog.select(q,screen.cat,screen.sort,screen.lowOnly);
             if(!products.isEmpty()){addWithMargin(out,caption(products.size()+(live()?" 件商品":" 件範例商品")),0,9);pageGrid(out,s,products,live()?"已顯示所有符合的商品。":"已顯示所有符合的範例商品。");return;}
-            LinearLayout empty=hard(PEACH,13);empty.addView(heading("找不到符合的商品",17));addWithMargin(empty,caption("請試試另一個關鍵字，或調整篩選條件。"),4,1);addWithMargin(out,empty,0,12);
+            LinearLayout empty=hard(palette.peach,13);empty.addView(heading("找不到符合的商品",17));addWithMargin(empty,caption("請試試另一個關鍵字，或調整篩選條件。"),4,1);addWithMargin(out,empty,0,12);
         }
-        section(out,live()?"推薦商品":"推薦商品",null,CARD,null);pageGrid(out,s,Catalog.recommendations(null,goal()),live()?"推薦已看完，沒有重複商品。":"範例推薦已看完，沒有重複商品。");
+        section(out,live()?"推薦商品":"推薦商品",null,palette.card,null);pageGrid(out,s,Catalog.recommendations(null,goal()),live()?"推薦已看完，沒有重複商品。":"範例推薦已看完，沒有重複商品。");
     }
     private void submitKeyword(EditText field,String q){field.setText(q);field.setSelection(field.length());remember(q);hideKeyboard();}
     private View buildDetail(){
         ScrollView s=page();LinearLayout p=column(s);Catalog.Product product=Catalog.byId(screen.id);if(product==null)return s;
-        LinearLayout hero=illustration(product,67);hero.setBackground(hardBg(product.icon==R.drawable.smk_compact?PEACH:CREAM,16));p.addView(hero,new LinearLayout.LayoutParams(-1,dp(132)));
+        LinearLayout hero=illustration(product,67);hero.setBackground(hardBg(product.icon==R.drawable.smk_compact?palette.peach:palette.cream,16));p.addView(hero,new LinearLayout.LayoutParams(-1,dp(132)));
         addWithMargin(p,heading(product.name,25),10,6);
         addWithMargin(p,banner((live()?"酷澎商品 · ":"商品示意 · ")+product.category+(product.price==product.low()?(live()?" · 近 30 天最低":" · 樣本最低"):"")+(product.limited?(live()?" · 目前最低價":" · 限時示意"):"")),0,11);
-        LinearLayout price=hard(CARD,14);price.addView(caption(live()?"酷澎目前價格":"範例價格"));price.addView(label(money(product.price),31,ACCENT,Typeface.BOLD));
+        LinearLayout price=hard(palette.card,14);price.addView(caption(live()?"酷澎目前價格":"範例價格"));price.addView(label(money(product.price),31,palette.accent,Typeface.BOLD));
         addWithMargin(price,caption(live()?"近 30 天最低 "+money(product.low())+" · 近 30 天高點 "+money(product.average):"樣本最低 "+money(product.low())+" · 範例均價 "+money(product.average)),4,0);
         addWithMargin(price,caption("上次查價："+checkedAt(product)),3,0);addWithMargin(p,price,0,10);
         LinearLayout checkout=row();checkout.setBaselineAligned(false);
-        weight(checkout,action("加入購物車",YELLOW,()->{int n=cart.getOrDefault(product.id,0);if(n>=99){toast("這件商品已達 99 件上限");return;}setCart(product,n+1);toast(live()?"已加入購物車":"已加入範例購物車");}));hspace(checkout,6);
+        weight(checkout,action("加入購物車",palette.yellow,()->{int n=cart.getOrDefault(product.id,0);if(n>=99){toast("這件商品已達 99 件上限");return;}setCart(product,n+1);toast(live()?"已加入購物車":"已加入範例購物車");}));hspace(checkout,6);
         TextView purchase;
-        if(product.link!=null){purchase=action("前往購買",YELLOW,()->openLink(product));purchase.setContentDescription("前往購買，開啟酷澎");}
-        else{purchase=action("購買",CREAM,null);purchase.setEnabled(false);purchase.setTextColor(MUTED);purchase.setContentDescription("購買，範例商品尚未開放");}
+        if(product.link!=null){purchase=action("前往購買",palette.yellow,()->openLink(product));purchase.setContentDescription("前往購買，開啟酷澎");}
+        else{purchase=action("購買",palette.cream,null);purchase.setEnabled(false);purchase.setTextColor(palette.muted);purchase.setContentDescription("購買，範例商品尚未開放");}
         weight(checkout,purchase);
-        if(product.shareUrl()!=null){hspace(checkout,6);weight(checkout,action("分享好康",CARD,()->shareProductLink(product)));}
+        if(product.shareUrl()!=null){hspace(checkout,6);weight(checkout,action("分享好康",palette.card,()->shareProductLink(product)));}
         addWithMargin(p,checkout,0,4);addWithMargin(p,caption(product.link!=null?"實際價格與庫存以酷澎結帳頁為準。":"尚無實際購買連結，購買按鈕暫不開放。"),0,11);
         if(live()){
             boolean watching=priceWatches.watching(product.id);
-            TextView watch=action(watching?"價格變動會通知你":"價格變動提醒",watching?YELLOW:CARD,()->{
+            TextView watch=action(watching?"價格變動會通知你":"價格變動提醒",watching?palette.yellow:palette.card,()->{
                 priceWatches.toggle(product);if(priceWatches.watching(product.id))askPriceNotificationPermission();renderHere();
             });
             watch.setSelected(watching);
             addWithMargin(p,watch,0,7);
             addWithMargin(p,caption("開啟後，這個商品變動就發本機通知，不用設定目標價。"),0,11);
         }else if(Sync.isTest())addWithMargin(p,targetCard(product),0,11);
-        LinearLayout graph=hard(CARD,14);graph.addView(heading(live()?"價格走勢 · 近 30 天":"價格走勢 · 範例",17));TextView order=caption("從舊到新");order.setGravity(Gravity.END);graph.addView(order);
+        LinearLayout graph=hard(palette.card,14);graph.addView(heading(live()?"價格走勢 · 近 30 天":"價格走勢 · 範例",17));TextView order=caption("從舊到新");order.setGravity(Gravity.END);graph.addView(order);
         View plot=new PriceChart(product);graph.addView(plot,new LinearLayout.LayoutParams(-1,dp(105)));graph.addView(caption(live()?"酷澎每小時紀錄的實際價格；資料時間較短時點會比較少。":"這些是範例數字，不代表近 30 天實價或特價。"));addWithMargin(p,graph,0,11);
-        section(p,live()?"你可能也會喜歡":"你可能也會喜歡 · 範例",null,CARD,null);pageGrid(p,s,Catalog.recommendations(product,goal()),live()?"推薦已看完，沒有重複商品。":"範例推薦已看完，沒有重複商品。");return s;
+        section(p,live()?"你可能也會喜歡":"你可能也會喜歡 · 範例",null,palette.card,null);pageGrid(p,s,Catalog.recommendations(product,goal()),live()?"推薦已看完，沒有重複商品。":"範例推薦已看完，沒有重複商品。");return s;
     }
     private final class PriceChart extends View {
         final Catalog.Product product;final Paint a=new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -2092,33 +2160,33 @@ public class MainActivity extends AppCompatActivity {
         @Override protected void onDraw(Canvas c){
             super.onDraw(c);float pad=dp(10), width=getWidth()-2*pad,h=getHeight()-2*pad;if(width<=0||h<=0)return;
             int min=product.low(),max=java.util.Arrays.stream(product.history).max().orElse(min);
-            a.setColor(BORDER);a.setStyle(Paint.Style.STROKE);a.setStrokeWidth(dp(1));for(int i=0;i<=2;i++){float y=pad+h*i/2;c.drawLine(pad,y,pad+width,y,a);}
+            a.setColor(palette.border);a.setStyle(Paint.Style.STROKE);a.setStrokeWidth(dp(1));for(int i=0;i<=2;i++){float y=pad+h*i/2;c.drawLine(pad,y,pad+width,y,a);}
             Path path=new Path();int[] values=product.history;float[] ys=new float[values.length];
             for(int i=0;i<values.length;i++){float x=pad+(values.length>1?width*i/(values.length-1):width/2),y=pad+h*(max-values[i])/Math.max(1,max-min);ys[i]=y;if(i==0)path.moveTo(x,y);else path.lineTo(x,y);}
-            a.setColor(ACCENT);a.setStrokeWidth(dp(2));c.drawPath(path,a);a.setStyle(Paint.Style.FILL);
-            for(int i=0;i<values.length;i++){float x=pad+(values.length>1?width*i/(values.length-1):width/2);a.setColor(INK);c.drawCircle(x,ys[i],dp(4),a);a.setColor(YELLOW);c.drawCircle(x,ys[i],dp(2.5f),a);}
+            a.setColor(palette.accent);a.setStrokeWidth(dp(2));c.drawPath(path,a);a.setStyle(Paint.Style.FILL);
+            for(int i=0;i<values.length;i++){float x=pad+(values.length>1?width*i/(values.length-1):width/2);a.setColor(palette.ink);c.drawCircle(x,ys[i],dp(4),a);a.setColor(palette.yellow);c.drawCircle(x,ys[i],dp(2.5f),a);}
         }
     }
     private View buildCart(){
         ScrollView s=page();LinearLayout p=column(s);
         addWithMargin(p,banner(live()?"購物車只存本機，金額是酷澎同步價，不會向商家下單。":"購物車只存本機，金額為範例，不會向商家下單。"),0,12);
         if(cart.isEmpty()){
-            LinearLayout empty=hard(CARD,17);empty.addView(heading("購物車是空的",21));addWithMargin(empty,caption(live()?"到商品詳情就能把商品加進來。":"到商品詳情就能把範例商品加進來。"),3,10);empty.addView(action("逛好康",YELLOW,()->showTab(1)));p.addView(empty);return s;
+            LinearLayout empty=hard(palette.card,17);empty.addView(heading("購物車是空的",21));addWithMargin(empty,caption(live()?"到商品詳情就能把商品加進來。":"到商品詳情就能把範例商品加進來。"),3,10);empty.addView(action("逛好康",palette.yellow,()->showTab(1)));p.addView(empty);return s;
         }
         long subtotal=0;
         for(String key:new ArrayList<>(cart.keySet())){
             Catalog.Product pr=Catalog.byId(key);if(pr==null)continue;int qty=cart.get(key);subtotal+=(long)pr.price*qty;
-            LinearLayout line=hard(CARD,12), item=row();item.addView(illustration(pr,26),new LinearLayout.LayoutParams(dp(49),dp(52)));hspace(item,10);
-            LinearLayout description=vertical();description.addView(heading(pr.name,16));description.addView(label(money(pr.price)+(live()?" 酷澎單價":" 範例單價"),13,ACCENT,Typeface.BOLD));weight(item,description);item.setOnClickListener(v->openProduct(pr));line.addView(item);
-            LinearLayout ctr=row();TextView minus=action("−",CARD,()->{setCart(pr,qty-1);renderHere();});minus.setEnabled(qty>1);minus.setAlpha(qty>1?1f:.45f);minus.setContentDescription("減少 "+pr.name+" 數量");ctr.addView(minus,new LinearLayout.LayoutParams(dp(48),-2));
+            LinearLayout line=hard(palette.card,12), item=row();item.addView(illustration(pr,26),new LinearLayout.LayoutParams(dp(49),dp(52)));hspace(item,10);
+            LinearLayout description=vertical();description.addView(heading(pr.name,16));description.addView(label(money(pr.price)+(live()?" 酷澎單價":" 範例單價"),13,palette.accent,Typeface.BOLD));weight(item,description);item.setOnClickListener(v->openProduct(pr));line.addView(item);
+            LinearLayout ctr=row();TextView minus=action("−",palette.card,()->{setCart(pr,qty-1);renderHere();});minus.setEnabled(qty>1);minus.setAlpha(qty>1?1f:.45f);minus.setContentDescription("減少 "+pr.name+" 數量");ctr.addView(minus,new LinearLayout.LayoutParams(dp(48),-2));
             TextView number=heading(Integer.toString(qty),16);number.setGravity(Gravity.CENTER);number.setContentDescription("數量 "+qty);ctr.addView(number,new LinearLayout.LayoutParams(dp(46),-2));
-            TextView plus=action("＋",CARD,()->{setCart(pr,qty+1);renderHere();});plus.setEnabled(qty<99);plus.setAlpha(qty<99?1f:.45f);plus.setContentDescription("增加 "+pr.name+" 數量");ctr.addView(plus,new LinearLayout.LayoutParams(dp(48),-2));
-            weight(ctr,new View(this));TextView remove=action("移除",CREAM,()->{setCart(pr,0);renderHere();});remove.setContentDescription("移除 "+pr.name);ctr.addView(remove);addWithMargin(line,ctr,8,0);
-            if(Sync.isTest()&&!live()){int cash=target(pr);addWithMargin(line,action(cash>0?"目標價 "+money(cash)+" · 試設":"設定目標價 · 試設",CARD,()->editTarget(pr)),6,0);}
+            TextView plus=action("＋",palette.card,()->{setCart(pr,qty+1);renderHere();});plus.setEnabled(qty<99);plus.setAlpha(qty<99?1f:.45f);plus.setContentDescription("增加 "+pr.name+" 數量");ctr.addView(plus,new LinearLayout.LayoutParams(dp(48),-2));
+            weight(ctr,new View(this));TextView remove=action("移除",palette.cream,()->{setCart(pr,0);renderHere();});remove.setContentDescription("移除 "+pr.name);ctr.addView(remove);addWithMargin(line,ctr,8,0);
+            if(Sync.isTest()&&!live()){int cash=target(pr);addWithMargin(line,action(cash>0?"目標價 "+money(cash)+" · 試設":"設定目標價 · 試設",palette.card,()->editTarget(pr)),6,0);}
             addWithMargin(p,line,0,9);
         }
-        LinearLayout t=hard(PEACH,14);t.addView(heading(live()?"小計":"範例小計",17));t.addView(label(money(subtotal),29,ACCENT,Typeface.BOLD));addWithMargin(p,t,2,10);
-        TextView none=action("商家結帳尚未開放",CREAM,null);none.setEnabled(false);none.setTextColor(MUTED);p.addView(none);return s;
+        LinearLayout t=hard(palette.peach,14);t.addView(heading(live()?"小計":"範例小計",17));t.addView(label(money(subtotal),29,palette.accent,Typeface.BOLD));addWithMargin(p,t,2,10);
+        TextView none=action("商家結帳尚未開放",palette.cream,null);none.setEnabled(false);none.setTextColor(palette.muted);p.addView(none);return s;
     }
     private void shareProductLink(Catalog.Product product) {
         String link = product.shareUrl();
@@ -2144,18 +2212,18 @@ public class MainActivity extends AppCompatActivity {
         java.time.LocalDate today = java.time.LocalDate.now(SiteEvents.TAIPEI);
         java.time.YearMonth month = java.time.YearMonth.from(today).plusMonths(screen.offerMonth);
         LinearLayout header=row(); header.setGravity(Gravity.CENTER_VERTICAL);
-        View backward=action("‹",CARD,()->{screen.offerMonth--;screen.offerDay=0;renderHere();});
+        View backward=action("‹",palette.card,()->{screen.offerMonth--;screen.offerDay=0;renderHere();});
         backward.setContentDescription("上個月"); header.addView(backward,new LinearLayout.LayoutParams(dp(48),dp(44)));
         TextView heading=heading(month.getYear()+"年"+month.getMonthValue()+"月",18);
         heading.setGravity(Gravity.CENTER);weight(header,heading);
-        View forward=action("›",CARD,()->{screen.offerMonth++;screen.offerDay=0;renderHere();});
+        View forward=action("›",palette.card,()->{screen.offerMonth++;screen.offerDay=0;renderHere();});
         forward.setContentDescription("下個月"); header.addView(forward,new LinearLayout.LayoutParams(dp(48),dp(44)));
         column.addView(header,full);
         if (!store.failed()) refreshOffers(false);
         if (store.fetching() && !store.ready()) addWithMargin(column,caption("正在同步網站的優惠檔期…"),9,7);
         if (store.failed()) {
             addWithMargin(column,caption(store.ready()?"無法更新，顯示上次同步的優惠。":"連不上優惠資料。"),9,6);
-            addWithMargin(column,action("重試",CARD,()->{refreshOffers(true);renderHere();}),0,7);
+            addWithMargin(column,action("重試",palette.card,()->{refreshOffers(true);renderHere();}),0,7);
         }
         int[] counts = new int[32];
         for (SiteEvents.Offer offer:store.offers()) if (offer.date!=null && java.time.YearMonth.from(offer.date).equals(month)) counts[offer.date.getDayOfMonth()]++;
@@ -2171,8 +2239,8 @@ public class MainActivity extends AppCompatActivity {
                 int date=index+c-start+1;
                 if(date<1||date>month.lengthOfMonth()){week.addView(new View(this),new LinearLayout.LayoutParams(0,dp(44),1));continue;}
                 int count=counts[date];
-                int fill=screen.offerDay==date?YELLOW:count==0?BG:count==1?PEACH:count<=3?0xFFF0B6AC:0xFFE49A8E;
-                TextView cell=label(String.valueOf(date),14,INK,Typeface.NORMAL);
+                int fill=screen.offerDay==date?palette.yellow:count==0?palette.bg:count==1?palette.peach:count<=3?0xFFF0B6AC:0xFFE49A8E;
+                TextView cell=label(String.valueOf(date),14,palette.ink,Typeface.NORMAL);
                 cell.setGravity(Gravity.CENTER);cell.setBackground(shape(fill,0,8));
                 cell.setContentDescription(count==0?date+" 日":date+" 日，有 "+count+" 個優惠活動");
                 cell.setSelected(screen.offerDay==date);cell.setOnClickListener(v->{screen.offerDay=date;renderHere();});
@@ -2199,8 +2267,8 @@ public class MainActivity extends AppCompatActivity {
         return scroll;
     }
     private void offerRow(LinearLayout column, SiteEvents.Offer offer) {
-        LinearLayout card=hard(CARD,12);
-        card.addView(label(offer.badge,12,ACCENT,Typeface.BOLD));
+        LinearLayout card=hard(palette.card,12);
+        card.addView(label(offer.badge,12,palette.accent,Typeface.BOLD));
         TextView title=heading(offer.title,15);title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         addWithMargin(card,title,3,3);
         if (!offer.label.isEmpty()) card.addView(caption(offer.label));
@@ -2210,7 +2278,7 @@ public class MainActivity extends AppCompatActivity {
     private View buildOfferDetail() {
         ScrollView scroll=page();LinearLayout column=column(scroll);SiteEvents.Offer offer=offers().find(screen.id);
         if (offer==null) { addWithMargin(column,caption("目前讀不到這則優惠。請回到日曆重新同步。"),8,10);return scroll; }
-        addWithMargin(column,label(offer.badge,13,ACCENT,Typeface.BOLD),0,8);
+        addWithMargin(column,label(offer.badge,13,palette.accent,Typeface.BOLD),0,8);
         addWithMargin(column,heading(offer.title,24),0,9);
         if (!offer.label.isEmpty()) addWithMargin(column,caption(offer.label),0,8);
         if (!offer.summary.isEmpty() && !offer.summary.equals(offer.title)) addWithMargin(column,banner(offer.summary),0,11);
@@ -2221,9 +2289,9 @@ public class MainActivity extends AppCompatActivity {
             String line=part.trim(); if(line.isEmpty()||line.startsWith("來源"))continue;
             if(body.length()>0)body.append('\n');body.append(line);
         }
-        if(body.length()>0){LinearLayout card=hard(CARD,14);card.addView(caption(body.toString()));addWithMargin(column,card,0,12);}
+        if(body.length()>0){LinearLayout card=hard(palette.card,14);card.addView(caption(body.toString()));addWithMargin(column,card,0,12);}
         String link=offer.sourceFrom(raw);
-        if(link!=null) addWithMargin(column,action("查看原始公告",YELLOW,()->{
+        if(link!=null) addWithMargin(column,action("查看原始公告",palette.yellow,()->{
             try { startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(link))); }
             catch(android.content.ActivityNotFoundException ignored){toast("目前無法開啟來源網頁");}
         }),0,9);
@@ -2235,7 +2303,7 @@ public class MainActivity extends AppCompatActivity {
         addWithMargin(column,banner("商品與價格由本站同步，實際以酷澎頁面為準。"),0,11);
         if (!live()) {
             addWithMargin(column,caption("尚未取得網站商品資料。"),0,10);
-            if(!Sync.isTest())addWithMargin(column,action("重新同步",CARD,()->Sync.now(this,ok->{if(!isFinishing()&&!isDestroyed()){onRemoteUpdated();renderHere();}})),0,8);
+            if(!Sync.isTest())addWithMargin(column,action("重新同步",palette.card,()->Sync.now(this,ok->{if(!isFinishing()&&!isDestroyed()){onRemoteUpdated();renderHere();}})),0,8);
             return sc;
         }
         List<Catalog.Product> products=new ArrayList<>(Catalog.ALL);
@@ -2249,7 +2317,7 @@ public class MainActivity extends AppCompatActivity {
                 LinearLayout line=row();
                 for(int c=i;c<Math.min(i+2,categories.size());c++){
                     String name=categories.get(c);
-                    TextView chip=action(name,name.equals(screen.query)?YELLOW:CARD,()->{
+                    TextView chip=action(name,name.equals(screen.query)?palette.yellow:palette.card,()->{
                         screen.query=name.equals(screen.query)?"":name; screen.shown=0;renderHere();
                     });
                     chip.setSelected(name.equals(screen.query)); weight(line,chip); if(c==i)hspace(line,8);
@@ -2285,8 +2353,8 @@ public class MainActivity extends AppCompatActivity {
         if(preferenceBudgetField!=null)screen.prefBudget=preferenceBudgetField.getText().toString();
         ArrayList<Bundle> encoded=new ArrayList<>();for(Screen v:stack)encoded.add(pack(v));encoded.add(pack(screen));out.putParcelableArrayList("routes",encoded);out.putInt("tab",currentTab);out.putBoolean("defer",widgetDeferredOnboarding);
     }
-    private Bundle pack(Screen s){Bundle b=new Bundle();b.putString("kind",s.kind);b.putString("id",s.id);b.putString("query",s.query);b.putInt("cat",s.cat);b.putInt("sort",s.sort);b.putInt("scroll",s.scroll);b.putInt("shown",s.shown);b.putInt("offerMonth",s.offerMonth);b.putInt("offerDay",s.offerDay);b.putInt("reviewIndex",s.reviewIndex);b.putInt("statsOffset",s.statsOffset);b.putInt("statsPeriod",s.statsPeriod.ordinal());b.putLong("expense",s.expenseId);b.putBoolean("low",s.lowOnly);b.putString("draftA",s.draftAmount);b.putString("draftN",s.draftNote);b.putString("draftC",s.draftCategory);b.putString("draftS",s.draftSubcategory);b.putLong("draftD",s.draftDate);b.putBoolean("draftT",s.draftPreciseTime);b.putInt("prefStep",s.prefStep);b.putInt("prefCats",s.prefCats);b.putString("prefGoal",s.prefGoal);b.putString("prefBudget",s.prefBudget);b.putString("qa",s.quickAmount);b.putString("qs",s.quickSaved);return b;}
-    private Screen unpack(Bundle b){Screen s=new Screen(b.getString("kind",HOME));s.id=b.getString("id","");s.query=b.getString("query","");s.cat=b.getInt("cat");s.sort=b.getInt("sort");s.scroll=b.getInt("scroll");s.shown=b.getInt("shown");s.offerMonth=b.getInt("offerMonth");s.offerDay=b.getInt("offerDay");s.reviewIndex=b.getInt("reviewIndex");s.statsOffset=Math.min(0,b.getInt("statsOffset"));s.statsPeriod=LedgerStats.Period.values()[Math.max(0,Math.min(2,b.getInt("statsPeriod",1)))];s.expenseId=b.getLong("expense");s.lowOnly=b.getBoolean("low");s.draftAmount=b.getString("draftA");s.draftNote=b.getString("draftN");s.draftCategory=b.getString("draftC");s.draftSubcategory=b.getString("draftS");s.draftDate=b.getLong("draftD");s.draftPreciseTime=b.getBoolean("draftT");s.prefStep=b.getInt("prefStep");s.prefCats=b.getInt("prefCats");s.prefGoal=b.getString("prefGoal","");s.prefBudget=b.getString("prefBudget","");s.quickAmount=b.getString("qa","");s.quickSaved=b.getString("qs");return s;}
+    private Bundle pack(Screen s){Bundle b=new Bundle();b.putString("kind",s.kind);b.putString("id",s.id);b.putString("query",s.query);b.putInt("cat",s.cat);b.putInt("sort",s.sort);b.putInt("scroll",s.scroll);b.putInt("shown",s.shown);b.putInt("offerMonth",s.offerMonth);b.putInt("offerDay",s.offerDay);b.putString("area",s.area.name());b.putInt("reviewIndex",s.reviewIndex);b.putInt("statsOffset",s.statsOffset);b.putInt("statsPeriod",s.statsPeriod.ordinal());b.putLong("expense",s.expenseId);b.putBoolean("low",s.lowOnly);b.putString("draftA",s.draftAmount);b.putString("draftN",s.draftNote);b.putString("draftC",s.draftCategory);b.putString("draftS",s.draftSubcategory);b.putLong("draftD",s.draftDate);b.putBoolean("draftT",s.draftPreciseTime);b.putInt("prefStep",s.prefStep);b.putInt("prefCats",s.prefCats);b.putString("prefGoal",s.prefGoal);b.putString("prefBudget",s.prefBudget);b.putString("qa",s.quickAmount);b.putString("qs",s.quickSaved);return b;}
+    private Screen unpack(Bundle b){Screen s=new Screen(b.getString("kind",HOME));s.id=b.getString("id","");s.query=b.getString("query","");s.cat=b.getInt("cat");s.sort=b.getInt("sort");s.scroll=b.getInt("scroll");s.shown=b.getInt("shown");s.offerMonth=b.getInt("offerMonth");s.offerDay=b.getInt("offerDay");try{s.area=SettingsArea.valueOf(b.getString("area","DATA"));}catch(IllegalArgumentException ignored){}s.reviewIndex=b.getInt("reviewIndex");s.statsOffset=Math.min(0,b.getInt("statsOffset"));s.statsPeriod=LedgerStats.Period.values()[Math.max(0,Math.min(2,b.getInt("statsPeriod",1)))];s.expenseId=b.getLong("expense");s.lowOnly=b.getBoolean("low");s.draftAmount=b.getString("draftA");s.draftNote=b.getString("draftN");s.draftCategory=b.getString("draftC");s.draftSubcategory=b.getString("draftS");s.draftDate=b.getLong("draftD");s.draftPreciseTime=b.getBoolean("draftT");s.prefStep=b.getInt("prefStep");s.prefCats=b.getInt("prefCats");s.prefGoal=b.getString("prefGoal","");s.prefBudget=b.getString("prefBudget","");s.quickAmount=b.getString("qa","");s.quickSaved=b.getString("qs");return s;}
     @SuppressWarnings("deprecation") private void restoreUi(Bundle state){
         currentTab=state.getInt("tab",0);widgetDeferredOnboarding=state.getBoolean("defer");
         ArrayList<Bundle> a=state.getParcelableArrayList("routes");if(a!=null&&!a.isEmpty()){for(int i=0;i<a.size()-1;i++)stack.add(unpack(a.get(i)));screen=unpack(a.get(a.size()-1));}
@@ -2298,34 +2366,34 @@ public class MainActivity extends AppCompatActivity {
     private SharedPreferences alertPrefs(){return getSharedPreferences("local_target_prices",MODE_PRIVATE);}
     private int target(Catalog.Product p){return alertPrefs().getInt(p.id,0);}
     private View targetCard(Catalog.Product product){
-        LinearLayout box=hard(PEACH,14);
+        LinearLayout box=hard(palette.peach,14);
         box.addView(heading(live()?"到價提醒":"到價提醒 · 範例",18));
         int saved=target(product);
         addWithMargin(box,caption(saved>0?"已存目標價 "+money(saved):"直接輸入你想等到的價格。"),2,5);
         addWithMargin(box,caption(live()?"只存本機。價格每小時同步，達標時發本機通知。":"只存本機。尚未接實價，不會追價或自動通知。"),0,9);
         EditText input=targetField(saved);addWithMargin(box,input,0,7);addSuggestion(box,product,input);
-        LinearLayout buttons=row();weight(buttons,action("儲存目標價",YELLOW,()->{
+        LinearLayout buttons=row();weight(buttons,action("儲存目標價",palette.yellow,()->{
             if(!saveTarget(product,input))return;
             hideKeyboard();renderHere();
         }));
-        if(saved>0){hspace(buttons,8);weight(buttons,action("刪除目標",CARD,()->{alertPrefs().edit().remove(product.id).apply();hideKeyboard();renderHere();}));}
+        if(saved>0){hspace(buttons,8);weight(buttons,action("刪除目標",palette.card,()->{alertPrefs().edit().remove(product.id).apply();hideKeyboard();renderHere();}));}
         addWithMargin(box,buttons,9,0);return box;
     }
     private EditText targetField(int old){
         EditText e=new EditText(this);e.setSingleLine(true);e.setContentDescription("目標價，台幣");e.setHint("輸入目標價（台幣）");e.setInputType(InputType.TYPE_CLASS_NUMBER);
         e.setFilters(new InputFilter[]{new InputFilter.LengthFilter(7)});e.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
-        e.setTextSize(16);e.setTextColor(INK);e.setBackground(shape(CARD,BORDER,13));e.setMinHeight(dp(50));e.setPadding(dp(12),0,dp(12),0);
+        e.setTextSize(16);e.setTextColor(palette.ink);e.setBackground(shape(palette.card,palette.border,13));e.setMinHeight(dp(50));e.setPadding(dp(12),0,dp(12),0);
         if(old>0)e.setText(Integer.toString(old));
         e.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence t,int a,int c,int f){}public void onTextChanged(CharSequence t,int a,int b,int c){}public void afterTextChanged(Editable text){if(e.getError()!=null)e.setError(null);}});
         return e;
     }
     private void addSuggestion(LinearLayout parent,Catalog.Product product,EditText input){
-        LinearLayout block=vertical();block.setBackground(shape(CARD,BORDER,13));block.setPadding(dp(11),dp(9),dp(11),dp(9));
+        LinearLayout block=vertical();block.setBackground(shape(palette.card,palette.border,13));block.setPadding(dp(11),dp(9),dp(11),dp(9));
         int suggested=product.suggestedTarget();
         block.addView(heading((live()?"建議價 ":"範例建議價 ")+money(suggested),16));
         String explain=live()?"取近 30 天最低價 "+money(product.low())+" 和目前酷澎價 "+money(product.price)+" 中較低的數字。你也可以自行調整。":"取過去樣本最低價 "+money(product.pastLow())+" 和目前範例價 "+money(product.price)+" 中較低的數字。你也可以自行調整。";
         addWithMargin(block,caption(explain),3,7);
-        block.addView(action("帶入建議價",CARD,()->{input.setText(Integer.toString(suggested));input.setSelection(input.length());}));
+        block.addView(action("帶入建議價",palette.card,()->{input.setText(Integer.toString(suggested));input.setSelection(input.length());}));
         parent.addView(block);
     }
     private boolean saveTarget(Catalog.Product product,EditText input){
@@ -2347,11 +2415,11 @@ public class MainActivity extends AppCompatActivity {
         ScrollView s=page();LinearLayout p=column(s);addWithMargin(p,heading("我的目標價",26),0,7);
         addWithMargin(p,banner(live()?"設定只存手機。每次同步價格後檢查一次，達標發本機通知；App 關閉時不會檢查。":"設定只存手機。尚無即時價格資料，不會背景追價或自動發通知。"),0,13);
         int count=0;for(Catalog.Product pr:Catalog.ALL){int amount=target(pr);if(amount<=0)continue;count++;
-            LinearLayout c=hard(CARD,12);c.addView(heading(pr.name,16));addWithMargin(c,caption("目標價 "+money(amount)+(live()?" · 目前酷澎價 "+money(pr.price):" · 實價未啟用")),3,8);c.addView(action("編輯目標價",CARD,()->editTarget(pr)));addWithMargin(p,c,0,8);
+            LinearLayout c=hard(palette.card,12);c.addView(heading(pr.name,16));addWithMargin(c,caption("目標價 "+money(amount)+(live()?" · 目前酷澎價 "+money(pr.price):" · 實價未啟用")),3,8);c.addView(action("編輯目標價",palette.card,()->editTarget(pr)));addWithMargin(p,c,0,8);
         }
         if(count==0)addWithMargin(p,caption(live()?"尚未設定目標價。到商品詳情就能設定。":"尚未設定目標價。到範例商品詳情就能先試設。"),0,13);
-        LinearLayout test=hard(CREAM,14);test.addView(heading("本機通知測試",16));addWithMargin(test,caption("只有按下測試才會發送，不需要網路。手機若詢問通知權限，允許後才看得到。"),4,8);
-        test.addView(action("發送一則測試通知",CARD,this::tryLocalNotification));addWithMargin(p,test,0,7);return s;
+        LinearLayout test=hard(palette.cream,14);test.addView(heading("本機通知測試",16));addWithMargin(test,caption("只有按下測試才會發送，不需要網路。手機若詢問通知權限，允許後才看得到。"),4,8);
+        test.addView(action("發送一則測試通知",palette.card,this::tryLocalNotification));addWithMargin(p,test,0,7);return s;
     }
     private void maybeAskForPriceNotifications(){
         if(Sync.isTest()||Build.VERSION.SDK_INT<33||!priceWatches.enabled()||!appPrefs().getBoolean("onboarded",false)
@@ -2391,7 +2459,7 @@ public class MainActivity extends AppCompatActivity {
             else{screen.receiptMessage="未開放相機權限，可以從相簿選發票，或到系統設定開啟相機。";renderHere();}
             return;
         }
-        if(code==3011){if(screen!=null&&TOOLS.equals(screen.kind))renderHere();return;}
+        if(code==3011){if(screen!=null&&SETTING.equals(screen.kind)&&screen.area==SettingsArea.NOTIFICATIONS)renderHere();return;}
         if(code==NOTICE_PERMISSION){if(result.length>0&&result[0]==PackageManager.PERMISSION_GRANTED)postLocalTestNotice();else toast("未允許通知，目標價設定仍保留");}
     }
 }

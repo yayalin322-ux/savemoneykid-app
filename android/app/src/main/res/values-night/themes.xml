@@ -1,0 +1,16 @@
+<resources>
+ <style name="PreviewTheme" parent="Theme.Material3.DayNight.NoActionBar">
+    <item name="colorPrimary">#F5A39D</item>
+    <item name="colorOnPrimary">#301611</item>
+    <item name="colorSecondaryContainer">#4B302C</item>
+    <item name="colorOnSecondaryContainer">#FFECDD</item>
+    <item name="colorSurface">#302622</item>
+    <item name="colorOnSurface">#FFECDD</item>
+    <item name="android:windowLightStatusBar">false</item>
+    <item name="android:windowLightNavigationBar">false</item>
+    <item name="android:windowBackground">#201916</item>
+    <item name="android:forceDarkAllowed">false</item>
+    <item name="android:fontFamily">sans-serif</item>
+    <item name="android:windowSoftInputMode">adjustResize</item>
+ </style>
+</resources>
