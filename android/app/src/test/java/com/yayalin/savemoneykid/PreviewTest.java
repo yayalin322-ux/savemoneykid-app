@@ -100,6 +100,19 @@ public class PreviewTest {
         snap(a,"parity-settings-dark");
         assertFalse(a.getSharedPreferences("tools",0).contains("mode"));
     }
+    @Test public void appLockOpensGuardWithoutExposingLedger()throws Exception {
+        android.app.Application application=org.robolectric.RuntimeEnvironment.getApplication();
+        application.getSharedPreferences("local_app_lock_v1",0).edit().putBoolean("pin",true).commit();
+        MainActivity a=app();
+        assertNotNull(text(a,"省錢屁孩日記已鎖定"));assertNotNull(text(a,"用裝置螢幕鎖解鎖"));
+        assertTrue((a.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0);
+        View privateShortcut=exactDesc(a,"購物車");assertNotNull(privateShortcut);assertFalse(privateShortcut.isShown());
+        snap(a,"parity-app-lock");
+        click(a,"輸入 App 密碼");
+        android.app.AlertDialog dialog=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+        assertTrue(dialog.isShowing());
+        assertTrue((dialog.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0);
+    }
     @Test public void minimalTabsTapAndHighlightTheActiveTab(){
         MainActivity a=app();skip(a);
         String[] labels={"逛好康","記帳","設定","首頁"};

@@ -88,7 +88,18 @@ public class MainActivity extends AppCompatActivity {
     private ExpenseStore store;
     private PriceWatches priceWatches;
     private ReviewFootprints footprints;
-    private boolean activityForeground;
+    private static final LocalAppLock.Session LOCK_SESSION=new LocalAppLock.Session();
+    private static final java.util.concurrent.Executor PIN_IO=java.util.concurrent.Executors.newSingleThreadExecutor();
+    private static final int DEVICE_AUTH=1021;
+    private LocalAppLock appLock;
+    private FrameLayout appHost;
+    private LinearLayout appBody;
+    private View lockCover;
+    private AlertDialog pinDialog;
+    private androidx.biometric.BiometricPrompt biometricPrompt;
+    private Runnable deviceAuthorization;
+    private int authEpoch;
+    private boolean pinBusy,activityForeground;
     private Runnable pendingReviewShare;
     private File pendingReviewFile;
     private static final java.util.concurrent.Executor REVIEW_EXPORTS=java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -171,6 +182,7 @@ public class MainActivity extends AppCompatActivity {
         getDelegate().setLocalNightMode(AppAppearance.mode(this).delegate);
         super.onCreate(state);
         palette=new AppAppearance.Colors(AppAppearance.dark(this));
+        appLock=new LocalAppLock(this);
         store = new ExpenseStore(getFilesDir());
         priceWatches=new PriceWatches(this);
         footprints=new ReviewFootprints(this);
@@ -203,11 +215,13 @@ public class MainActivity extends AppCompatActivity {
                 return insets;
             });
         }
-        setContentView(root);
+        appBody=root;appHost=new FrameLayout(this);appHost.setBackgroundColor(palette.bg);
+        appHost.addView(root,new FrameLayout.LayoutParams(-1,-1));setContentView(appHost);
+        updateLockDisplay();
         if(Build.VERSION.SDK_INT>=35)root.requestApplyInsets();
         root.requestFocus();
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
-            @Override public void handleOnBackPressed() { goBack(); }
+            @Override public void handleOnBackPressed() {if(appLock!=null&&LOCK_SESSION.locked(appLock.enabled()))finish();else goBack();}
         });
         if (state!=null) restoreUi(state);
         else if (appPrefs().getInt("legal_version",0)<LEGAL_VERSION) {screen=new Screen(CONSENT); render();}
@@ -956,8 +970,7 @@ public class MainActivity extends AppCompatActivity {
                 card.addView(caption("開啟後不播放裝飾性彈跳和過場。"));break;
             }
             case PRIVACY:
-                addWithMargin(card,heading("本機資料",17),0,7);
-                card.addView(caption("帳本與載具只存在這支手機的 App 空間。"));break;
+                buildLockSettings(card);break;
             case LEDGER: {
                 addWithMargin(card,heading("常用記帳分類",17),0,6);
                 String[] options=new String[CATS.length+1];options[0]="未設定";System.arraycopy(CATS,0,options,1,CATS.length);
@@ -1371,6 +1384,11 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if(requestCode==DEVICE_AUTH){
+            Runnable verified=deviceAuthorization;deviceAuthorization=null;
+            if(resultCode==RESULT_OK&&verified!=null&&!isFinishing()&&!isDestroyed()){LOCK_SESSION.allow();verified.run();}
+            return;
+        }
         if (resultCode != RESULT_OK || data == null) return;
         Uri uri = data.getData();
         if (uri == null) return;
@@ -1807,7 +1825,7 @@ public class MainActivity extends AppCompatActivity {
                     try{startActivity(ReviewExport.chooser(this,ready,video?"video/mp4":"image/png",video?"分享完整回顧":"分享這段回顧"));}
                     catch(RuntimeException failure){ready.delete();toast("無法開啟分享");}
                 };
-                if(activityForeground)share.run();else{
+                if(activityForeground&&!LOCK_SESSION.locked(appLock.enabled()))share.run();else{
                     clearPendingReviewShare();pendingReviewFile=ready;pendingReviewShare=share;
                 }
             });
@@ -1819,11 +1837,157 @@ public class MainActivity extends AppCompatActivity {
     }
     @Override protected void onResume(){
         super.onResume();activityForeground=true;
+        LOCK_SESSION.foreground(android.os.SystemClock.elapsedRealtime());updateLockDisplay();
+        resumePendingShare();
+    }
+    private void resumePendingShare(){
+        if(!activityForeground||LOCK_SESSION.locked(appLock.enabled()))return;
         Runnable share=pendingReviewShare;
         if(share!=null){pendingReviewShare=null;pendingReviewFile=null;share.run();}
     }
-    @Override protected void onPause(){activityForeground=false;super.onPause();}
-    @Override protected void onDestroy(){clearPendingReviewShare();super.onDestroy();}
+    @Override protected void onPause(){activityForeground=false;if(appLock.enabled())hideAppBehindCover();super.onPause();}
+    @Override protected void onDestroy(){
+        clearPendingReviewShare();deviceAuthorization=null;
+        if(!isChangingConfigurations())LOCK_SESSION.reset();
+        super.onDestroy();
+    }
+    private void buildLockSettings(LinearLayout card){
+        addWithMargin(card,heading("生物辨識鎖定 App",17),0,5);
+        card.addView(caption("離開 App 超過 15 分鐘再回來，或完全關掉再開時需要解鎖。主畫面小工具不受影響。"));
+        addWithMargin(card,action(appLock.biometric()?"關閉生物辨識鎖定":"開啟生物辨識鎖定",palette.cream,()->{
+            boolean enable=!appLock.biometric();
+            if(enable&&!biometricsReady()){toast("請先在 Android 設定啟用支援的生物辨識，再試一次。");return;}
+            authorizeDevice(enable?"開啟 App 生物辨識鎖定":"關閉 App 生物辨識鎖定",()->{
+                if(!appLock.setBiometric(enable)){toast("沒有儲存成功，請再試一次");return;}
+                afterLockSetting();
+            });
+        }),9,6);
+        divider(card);
+        addWithMargin(card,heading("自訂 App 密碼",17),0,6);
+        card.addView(caption("獨立的六位數密碼。生物辨識不可用時可使用，也可單獨開啟。仍可用裝置螢幕鎖驗證。"));
+        addWithMargin(card,action(appLock.pinEnabled()?"更改 App 密碼":"設定 App 密碼",palette.peach,()->{
+            String reason=appLock.pinEnabled()?"更改 App 密碼":"設定 App 密碼";
+            authorizeDevice(reason,()->{if(!LOCK_SESSION.locked(appLock.enabled()))showPinDialog(true);});
+        }),9,6);
+        if(appLock.pinEnabled())addWithMargin(card,action("關閉 App 密碼",palette.card,()->authorizeDevice("關閉 App 密碼",()->{
+            if(!appLock.disablePin()){toast("沒有關閉成功，請再試一次");return;}
+            afterLockSetting();
+        })),0,4);
+    }
+    private void afterLockSetting(){LOCK_SESSION.allow();updateLockDisplay();renderHere();}
+    private boolean biometricsReady(){
+        return androidx.biometric.BiometricManager.from(this).canAuthenticate(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG)
+            ==androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS;
+    }
+    @SuppressWarnings("deprecation") private void authorizeDevice(String reason,Runnable action){
+        if(deviceAuthorization!=null||biometricPrompt!=null||pinBusy)return;
+        android.app.KeyguardManager keyguard=getSystemService(android.app.KeyguardManager.class);
+        if(keyguard==null||!keyguard.isDeviceSecure()){toast("請先在 Android 設定螢幕鎖定方式。");return;}
+        Intent request=keyguard.createConfirmDeviceCredentialIntent(reason,"使用這台 Android 裝置的螢幕鎖驗證");
+        if(request==null){toast("無法開啟裝置驗證");return;}
+        deviceAuthorization=action;
+        try{startActivityForResult(request,DEVICE_AUTH);}catch(RuntimeException failure){deviceAuthorization=null;toast("無法開啟裝置驗證");}
+    }
+    private void unlockBiometric(){
+        if(!LOCK_SESSION.locked(appLock.enabled())||biometricPrompt!=null||deviceAuthorization!=null||pinBusy)return;
+        if(!biometricsReady()){toast("生物辨識目前不可用，可以使用其他方式解鎖。");return;}
+        int epoch=++authEpoch;
+        biometricPrompt=new androidx.biometric.BiometricPrompt(this,androidx.core.content.ContextCompat.getMainExecutor(this),new androidx.biometric.BiometricPrompt.AuthenticationCallback(){
+            @Override public void onAuthenticationSucceeded(androidx.biometric.BiometricPrompt.AuthenticationResult result){
+                if(authEpoch!=epoch||isFinishing()||isDestroyed())return;
+                biometricPrompt=null;unlockApp();
+            }
+            @Override public void onAuthenticationError(int code,CharSequence detail){
+                if(authEpoch!=epoch)return;biometricPrompt=null;
+                if(code!=androidx.biometric.BiometricPrompt.ERROR_USER_CANCELED&&code!=androidx.biometric.BiometricPrompt.ERROR_NEGATIVE_BUTTON&&code!=androidx.biometric.BiometricPrompt.ERROR_CANCELED)
+                    toast("沒有完成生物辨識，可以使用其他方式解鎖。");
+            }
+        });
+        androidx.biometric.BiometricPrompt.PromptInfo info=new androidx.biometric.BiometricPrompt.PromptInfo.Builder()
+            .setTitle("解鎖省錢屁孩日記").setAllowedAuthenticators(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG)
+            .setNegativeButtonText("取消").build();
+        try{biometricPrompt.authenticate(info);}catch(RuntimeException unsupported){biometricPrompt=null;toast("無法啟動生物辨識");}
+    }
+    private void unlockApp(){
+        LOCK_SESSION.allow();updateLockDisplay();resumePendingShare();
+    }
+    private void hideAppBehindCover(){
+        if(appHost==null)return;
+        if(lockCover!=null)appHost.removeView(lockCover);
+        View curtain=new View(this);curtain.setBackgroundColor(palette.bg);
+        lockCover=curtain;appBody.setVisibility(View.INVISIBLE);appHost.addView(curtain,new FrameLayout.LayoutParams(-1,-1));
+    }
+    private void updateLockDisplay(){
+        if(appHost==null)return;
+        if(appLock.enabled())getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        if(lockCover!=null){appHost.removeView(lockCover);lockCover=null;}
+        boolean locked=LOCK_SESSION.locked(appLock.enabled());
+        appBody.setVisibility(locked?View.INVISIBLE:View.VISIBLE);
+        if(!locked)return;
+        ScrollView scroll=page();scroll.setFillViewport(true);scroll.setBackgroundColor(palette.bg);
+        LinearLayout outer=column(scroll);outer.setGravity(Gravity.CENTER);
+        LinearLayout card=hard(palette.card,18);
+        ImageView badge=icon(R.drawable.smk_guide,palette.ink);badge.setPadding(dp(12),dp(12),dp(12),dp(12));badge.setBackground(shape(palette.cream,palette.border,26));
+        LinearLayout.LayoutParams symbol=new LinearLayout.LayoutParams(dp(58),dp(58));symbol.gravity=Gravity.CENTER_HORIZONTAL;card.addView(badge,symbol);
+        TextView title=heading("省錢屁孩日記已鎖定",22);title.setGravity(Gravity.CENTER);addWithMargin(card,title,10,5);
+        TextView hint=caption("解鎖後才會顯示這支手機上的資料。");hint.setGravity(Gravity.CENTER);addWithMargin(card,hint,0,11);
+        if(appLock.biometric())addWithMargin(card,action("使用生物辨識解鎖",palette.yellow,this::unlockBiometric),0,6);
+        if(appLock.pinEnabled())addWithMargin(card,action("輸入 App 密碼",palette.yellow,()->showPinDialog(false)),0,6);
+        addWithMargin(card,action("用裝置螢幕鎖解鎖",palette.card,()->authorizeDevice("解鎖省錢屁孩日記",this::unlockApp)),0,4);
+        outer.addView(card,new LinearLayout.LayoutParams(-1,-2));
+        lockCover=scroll;appHost.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
+    }
+    private EditText pinField(String hint){
+        EditText input=new EditText(this){@Override public boolean onTextContextMenuItem(int id){return false;}};
+        input.setHint(hint);input.setContentDescription(hint);input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(6)});
+        input.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        input.setSaveEnabled(false);input.setLongClickable(false);return input;
+    }
+    private static char[] takePin(EditText input){Editable text=input.getText();char[] copy=new char[text.length()];text.getChars(0,text.length(),copy,0);text.clear();return copy;}
+    private void showPinDialog(boolean setup){
+        if(isFinishing()||isDestroyed()||pinBusy||pinDialog!=null||biometricPrompt!=null||deviceAuthorization!=null)return;
+        if(setup==LOCK_SESSION.locked(appLock.enabled()))return;
+        if(!setup&&appLock.remainingSeconds()>0){toast("請等 "+appLock.remainingSeconds()+" 秒再試 App 密碼。");return;}
+        ScrollView scroll=page();LinearLayout form=column(scroll);
+        EditText first=pinField(setup?"輸入新的六位數 App 密碼":"輸入六位數 App 密碼");
+        EditText confirm=setup?pinField("再輸入一次 App 密碼"):null;
+        addWithMargin(form,first,0,9);if(confirm!=null)addWithMargin(form,confirm,0,9);
+        TextView status=caption(setup?"不要用全部相同或連續的數字。":"");status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);form.addView(status);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(setup?"設定 App 密碼":"輸入 App 密碼").setView(scroll)
+            .setNegativeButton("取消",null).setPositiveButton(setup?"儲存":"解鎖",null).create();
+        pinDialog=dialog;dialog.setOnDismissListener(d->{if(pinDialog==dialog){pinDialog=null;authEpoch++;}first.getText().clear();if(confirm!=null)confirm.getText().clear();});
+        dialog.show();if(dialog.getWindow()!=null)dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button->{
+            char[] pin=takePin(first), repeated=confirm==null?null:takePin(confirm);
+            if((setup&&!LocalAppLock.eligible(pin))||(!setup&&!LocalAppLock.valid(pin))){
+                java.util.Arrays.fill(pin,'\0');if(repeated!=null)java.util.Arrays.fill(repeated,'\0');status.setText("請輸入有效的六位數 App 密碼。");return;
+            }
+            if(repeated!=null){boolean same=java.util.Arrays.equals(pin,repeated);java.util.Arrays.fill(repeated,'\0');if(!same){java.util.Arrays.fill(pin,'\0');status.setText("兩次輸入不同，請重試。");return;}}
+            pinBusy=true;button.setEnabled(false);int epoch=++authEpoch;
+            PIN_IO.execute(()->{
+                LocalAppLock.Record record=null;boolean matched=false,problem=false;
+                try{if(setup)record=LocalAppLock.make(pin);else matched=appLock.matches(pin);}catch(Exception ignored){problem=true;}
+                finally{java.util.Arrays.fill(pin,'\0');}
+                LocalAppLock.Record ready=record;boolean ok=matched,failed=problem;
+                runOnUiThread(()->{
+                    pinBusy=false;
+                    if(pinDialog!=dialog||epoch!=authEpoch||isFinishing()||isDestroyed()||!activityForeground)return;
+                    button.setEnabled(true);
+                    if(failed){status.setText("無法讀取或儲存 App 密碼，請使用裝置螢幕鎖驗證。");return;}
+                    if(setup){
+                        if(ready==null||!appLock.store(ready)){status.setText("無法儲存 App 密碼，請再試一次。");return;}
+                        dialog.dismiss();afterLockSetting();return;
+                    }
+                    if(ok){dialog.dismiss();unlockApp();return;}
+                    long wait=appLock.remainingSeconds();status.setText(wait>0?"請等 "+wait+" 秒再試，或使用裝置螢幕鎖。":"App 密碼不正確。");
+                });
+            });
+        });
+    }
     private void launchReceiptCamera(){
         if(receiptScanner!=null||!RECEIPT.equals(screen.kind)||screen.receiptBusy)return;
         if(checkSelfPermission(android.Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){
@@ -1879,6 +2043,12 @@ public class MainActivity extends AppCompatActivity {
         return new ReceiptLiveCamera(texture,listener)::close;
     }
     @Override protected void onStop(){
+        if(!isChangingConfigurations()){
+            LOCK_SESSION.background(android.os.SystemClock.elapsedRealtime());
+            authEpoch++;
+            if(biometricPrompt!=null){biometricPrompt.cancelAuthentication();biometricPrompt=null;}
+            if(pinDialog!=null){pinDialog.dismiss();pinDialog=null;}
+        }
         if(receiptScanner!=null){android.app.Dialog dialog=receiptScanner;receiptScanner=null;dialog.dismiss();}
         super.onStop();
     }

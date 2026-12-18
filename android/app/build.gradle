@@ -24,6 +24,7 @@ android {
             includeAndroidResources = true
             all {
                 it.maxHeapSize = '630m'
+                it.forkEvery = 1
                 it.jvmArgs "-XX:+UseSerialGC", "-XX:ActiveProcessorCount=2", "-Dfile.encoding=UTF-8"
                 it.systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
             }
@@ -33,6 +34,7 @@ android {
 
 dependencies {
     implementation 'com.google.android.material:material:1.12.0'
+    implementation 'androidx.biometric:biometric:1.1.0'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.robolectric:robolectric:4.10.3'
     implementation 'com.google.zxing:core:3.5.2'
