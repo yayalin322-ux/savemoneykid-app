@@ -112,7 +112,8 @@ public class MainActivity extends AppCompatActivity {
         long draftDate;
         int prefStep, prefCats;
         String prefGoal="", prefBudget="";
-        int cat, sort, scroll, shown, offerMonth, offerDay;
+        int cat, sort, scroll, shown, offerMonth, offerDay, statsOffset;
+        LedgerStats.Period statsPeriod=LedgerStats.Period.MONTH;
         long expenseId;
         boolean lowOnly, focus, receiptBusy, receiptByItems;
         ReceiptQr receipt;
@@ -129,7 +130,6 @@ public class MainActivity extends AppCompatActivity {
     private EditText noteInput;
     private TextView dateBtn;
 
-    private final Calendar overviewMonth = Calendar.getInstance();
 
     private static final int REQ_PICK_IMAGE = 1001;
     private static final int REQ_EXPORT_THEME = 1002;
@@ -594,54 +594,33 @@ public class MainActivity extends AppCompatActivity {
 
         addWithMargin(col, label("月總覽", 24, INK, Typeface.BOLD), 0, 12);
 
-        // 月份切換
-        LinearLayout nav = card(8);
-        nav.setOrientation(LinearLayout.HORIZONTAL);
-        nav.setGravity(Gravity.CENTER_VERTICAL);
-        TextView prev = label("‹", 26, ACCENT, Typeface.BOLD);
-        prev.setGravity(Gravity.CENTER);
-        prev.setContentDescription("上一個月");
-        TextView next = label("›", 26, ACCENT, Typeface.BOLD);
-        next.setGravity(Gravity.CENTER);
-        next.setContentDescription("下一個月");
-        final TextView monthLabel = label("", 17, INK, Typeface.BOLD);
-        monthLabel.setGravity(Gravity.CENTER);
-        monthLabel.setText(new SimpleDateFormat("yyyy 年 M 月", Locale.TAIWAN).format(overviewMonth.getTime()));
-        prev.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                overviewMonth.add(Calendar.MONTH, -1);
-                render();
-            }
-        });
-        next.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                overviewMonth.add(Calendar.MONTH, 1);
-                render();
-            }
-        });
-        nav.addView(prev, new LinearLayout.LayoutParams(dp(48), dp(44)));
-        nav.addView(monthLabel, new LinearLayout.LayoutParams(0, -2, 1f));
-        nav.addView(next, new LinearLayout.LayoutParams(dp(48), dp(44)));
-        addWithMargin(col, nav, 0, 12);
-
-        String prefix = new SimpleDateFormat("yyyy-MM", Locale.US).format(overviewMonth.getTime());
-        List<Expense> items = store.forMonth(prefix);
-        double total = ExpenseStore.total(items);
-
-        // 總覽卡
-        LinearLayout totalCard = card(16);
-        totalCard.addView(label("本月總支出", 12, MUTED, Typeface.NORMAL));
-        addWithMargin(totalCard, label(money(total), 32, ACCENT, Typeface.BOLD), 2, 8);
-        Calendar now = Calendar.getInstance();
-        boolean isCurrent = now.get(Calendar.YEAR) == overviewMonth.get(Calendar.YEAR)
-                && now.get(Calendar.MONTH) == overviewMonth.get(Calendar.MONTH);
-        int days = isCurrent ? now.get(Calendar.DAY_OF_MONTH)
-                : overviewMonth.getActualMaximum(Calendar.DAY_OF_MONTH);
-        double avg = days > 0 ? total / days : 0;
-        totalCard.addView(label(items.size() + " 筆 · 日均 " + money(avg), 13, MUTED, Typeface.NORMAL));
-        addWithMargin(col, totalCard, 0, 12);
+        LinearLayout periods=row();
+        LedgerStats.Period[] ordered=LedgerStats.Period.values(); String[] names={"週","月","年"};
+        for(int i=0;i<ordered.length;i++){
+            LedgerStats.Period period=ordered[i];TextView choice=action(names[i],screen.statsPeriod==period?YELLOW:CARD,()->{
+                screen.statsPeriod=period;screen.statsOffset=0;renderHere();
+            }); choice.setSelected(screen.statsPeriod==period);
+            weight(periods,choice);if(i+1<ordered.length)hspace(periods,8);
+        }
+        addWithMargin(col,periods,0,10);
+        LedgerStats stats=new LedgerStats(screen.statsPeriod,screen.statsOffset,java.time.LocalDate.now(SiteEvents.TAIPEI),store.all());
+        String unit=names[screen.statsPeriod.ordinal()];
+        LinearLayout nav=row(); nav.setGravity(Gravity.CENTER_VERTICAL);
+        TextView prev=action("‹",CARD,()->{screen.statsOffset--;renderHere();});prev.setContentDescription("上一"+unit);
+        TextView next=action("›",CARD,()->{screen.statsOffset++;renderHere();});next.setContentDescription("下一"+unit);next.setEnabled(screen.statsOffset<0);
+        nav.addView(prev,new LinearLayout.LayoutParams(dp(48),dp(44)));
+        TextView interval=heading(stats.label(),17);interval.setGravity(Gravity.CENTER);weight(nav,interval);
+        nav.addView(next,new LinearLayout.LayoutParams(dp(48),dp(44)));
+        addWithMargin(col,nav,0,12);
+        List<Expense> items=stats.rows;double total=stats.total;
+        LinearLayout totalCard=card(16);totalCard.addView(caption("這段期間的總支出"));
+        addWithMargin(totalCard,label(money(total),32,ACCENT,Typeface.BOLD),2,8);
+        if(!items.isEmpty()){
+            totalCard.addView(heading(screen.statsPeriod==LedgerStats.Period.YEAR?"每月支出":"每日支出",15));
+            addWithMargin(totalCard,new LedgerBars(stats),6,9);
+            totalCard.addView(caption("共 "+items.size()+" 筆 · 平均每筆 "+money(total/items.size())));
+        }
+        addWithMargin(col,totalCard,0,12);
 
         // 分類佔比
         LinearLayout catCard = card(16);
@@ -655,7 +634,7 @@ public class MainActivity extends AppCompatActivity {
         double max = 0;
         for (double v : byCat.values()) max = Math.max(max, v);
         if (max <= 0) {
-            addWithMargin(catCard, label("這個月還沒有紀錄。", 13, MUTED, Typeface.NORMAL), 8, 0);
+            addWithMargin(catCard, label("這段期間還沒有紀錄。", 13, MUTED, Typeface.NORMAL), 8, 0);
         } else {
             for (Map.Entry<String, Double> en : byCat.entrySet()) {
                 double v = en.getValue();
@@ -692,7 +671,7 @@ public class MainActivity extends AppCompatActivity {
         // 每日明細
         addWithMargin(col, label("每日明細", 14, INK, Typeface.BOLD), 4, 8);
         if (items.isEmpty()) {
-            addWithMargin(col, label("到「記帳」分頁新增這個月的第一筆。", 13, MUTED, Typeface.NORMAL), 0, 0);
+            addWithMargin(col, label("到「記帳」分頁新增一筆支出。", 13, MUTED, Typeface.NORMAL), 0, 0);
         }
         Map<String, List<Expense>> byDay = new LinkedHashMap<>();
         for (Expense e : items) {
@@ -711,6 +690,35 @@ public class MainActivity extends AppCompatActivity {
             }
         }
         return sv;
+    }
+
+    private final class LedgerBars extends View {
+        private final LedgerStats stats;private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        LedgerBars(LedgerStats stats){
+            super(MainActivity.this);this.stats=stats;setLayoutParams(new LinearLayout.LayoutParams(-1,dp(138)));
+            StringBuilder spoken=new StringBuilder("支出長條圖，");
+            for(int i=0;i<stats.bars.length;i++)if(stats.bars[i]>0){
+                java.time.LocalDate date=stats.period==LedgerStats.Period.YEAR?stats.start.plusMonths(i):stats.start.plusDays(i);
+                spoken.append(date.getMonthValue()).append(" 月");
+                if(stats.period!=LedgerStats.Period.YEAR)spoken.append(date.getDayOfMonth()).append(" 日");
+                spoken.append(money(stats.bars[i])).append("；");
+            }
+            setContentDescription(spoken.toString());setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+        }
+        @Override protected void onDraw(Canvas canvas){
+            super.onDraw(canvas);double max=1;for(double amount:stats.bars)max=Math.max(max,amount);
+            float bottom=getHeight()-dp(21),top=dp(5),step=(float)getWidth()/stats.bars.length;
+            paint.setColor(BORDER);paint.setStrokeWidth(dp(1));canvas.drawLine(0,bottom,getWidth(),bottom,paint);
+            int stride=stats.bars.length>12?7:1;
+            for(int i=0;i<stats.bars.length;i++){
+                float center=(i+.5f)*step;
+                if(stats.bars[i]>0){paint.setColor(ACCENT);float height=(float)((bottom-top)*stats.bars[i]/max);
+                    canvas.drawRoundRect(center-step*.29f,bottom-height,center+step*.29f,bottom,dp(3),dp(3),paint);}
+                if(i%stride==0){paint.setColor(MUTED);paint.setTextAlign(Paint.Align.CENTER);paint.setTextSize(dp(10));
+                    int tick=stats.period==LedgerStats.Period.WEEK?stats.start.plusDays(i).getDayOfMonth():i+1;
+                    canvas.drawText(String.valueOf(tick),center,getHeight()-dp(5),paint);}
+            }
+        }
     }
 
     // ---------- 隱私權政策與服務條款 ----------
@@ -1456,7 +1464,7 @@ public class MainActivity extends AppCompatActivity {
             .setPositiveButton("刪除",(a,b)->{if(store.remove(e.id)){toast("已刪除");renderHere();}else toast("沒有刪除成功，請再試一次");}).show();
     }).setNegativeButton("取消",null).show();}
     private void renderHere(){if(renderedScroll!=null)screen.scroll=renderedScroll.getScrollY();render();}
-    private void monthNow(){overviewMonth.setTime(Calendar.getInstance().getTime());open(new Screen(MONTH));}
+    private void monthNow(){open(new Screen(MONTH));}
     private View buildHome(){
         ScrollView s=page();LinearLayout p=column(s);
         addWithMargin(p,heading("省錢屁孩日記",29),0,3);
@@ -1970,12 +1978,12 @@ public class MainActivity extends AppCompatActivity {
         if(renderedScroll!=null)screen.scroll=renderedScroll.getScrollY();
         saveForm(screen);
         if(preferenceBudgetField!=null)screen.prefBudget=preferenceBudgetField.getText().toString();
-        ArrayList<Bundle> encoded=new ArrayList<>();for(Screen v:stack)encoded.add(pack(v));encoded.add(pack(screen));out.putParcelableArrayList("routes",encoded);out.putInt("tab",currentTab);out.putBoolean("defer",widgetDeferredOnboarding);out.putLong("month",overviewMonth.getTimeInMillis());
+        ArrayList<Bundle> encoded=new ArrayList<>();for(Screen v:stack)encoded.add(pack(v));encoded.add(pack(screen));out.putParcelableArrayList("routes",encoded);out.putInt("tab",currentTab);out.putBoolean("defer",widgetDeferredOnboarding);
     }
-    private Bundle pack(Screen s){Bundle b=new Bundle();b.putString("kind",s.kind);b.putString("id",s.id);b.putString("query",s.query);b.putInt("cat",s.cat);b.putInt("sort",s.sort);b.putInt("scroll",s.scroll);b.putInt("shown",s.shown);b.putInt("offerMonth",s.offerMonth);b.putInt("offerDay",s.offerDay);b.putLong("expense",s.expenseId);b.putBoolean("low",s.lowOnly);b.putString("draftA",s.draftAmount);b.putString("draftN",s.draftNote);b.putString("draftC",s.draftCategory);b.putLong("draftD",s.draftDate);b.putInt("prefStep",s.prefStep);b.putInt("prefCats",s.prefCats);b.putString("prefGoal",s.prefGoal);b.putString("prefBudget",s.prefBudget);return b;}
-    private Screen unpack(Bundle b){Screen s=new Screen(b.getString("kind",HOME));s.id=b.getString("id","");s.query=b.getString("query","");s.cat=b.getInt("cat");s.sort=b.getInt("sort");s.scroll=b.getInt("scroll");s.shown=b.getInt("shown");s.offerMonth=b.getInt("offerMonth");s.offerDay=b.getInt("offerDay");s.expenseId=b.getLong("expense");s.lowOnly=b.getBoolean("low");s.draftAmount=b.getString("draftA");s.draftNote=b.getString("draftN");s.draftCategory=b.getString("draftC");s.draftDate=b.getLong("draftD");s.prefStep=b.getInt("prefStep");s.prefCats=b.getInt("prefCats");s.prefGoal=b.getString("prefGoal","");s.prefBudget=b.getString("prefBudget","");return s;}
+    private Bundle pack(Screen s){Bundle b=new Bundle();b.putString("kind",s.kind);b.putString("id",s.id);b.putString("query",s.query);b.putInt("cat",s.cat);b.putInt("sort",s.sort);b.putInt("scroll",s.scroll);b.putInt("shown",s.shown);b.putInt("offerMonth",s.offerMonth);b.putInt("offerDay",s.offerDay);b.putInt("statsOffset",s.statsOffset);b.putInt("statsPeriod",s.statsPeriod.ordinal());b.putLong("expense",s.expenseId);b.putBoolean("low",s.lowOnly);b.putString("draftA",s.draftAmount);b.putString("draftN",s.draftNote);b.putString("draftC",s.draftCategory);b.putLong("draftD",s.draftDate);b.putInt("prefStep",s.prefStep);b.putInt("prefCats",s.prefCats);b.putString("prefGoal",s.prefGoal);b.putString("prefBudget",s.prefBudget);return b;}
+    private Screen unpack(Bundle b){Screen s=new Screen(b.getString("kind",HOME));s.id=b.getString("id","");s.query=b.getString("query","");s.cat=b.getInt("cat");s.sort=b.getInt("sort");s.scroll=b.getInt("scroll");s.shown=b.getInt("shown");s.offerMonth=b.getInt("offerMonth");s.offerDay=b.getInt("offerDay");s.statsOffset=Math.min(0,b.getInt("statsOffset"));s.statsPeriod=LedgerStats.Period.values()[Math.max(0,Math.min(2,b.getInt("statsPeriod",1)))];s.expenseId=b.getLong("expense");s.lowOnly=b.getBoolean("low");s.draftAmount=b.getString("draftA");s.draftNote=b.getString("draftN");s.draftCategory=b.getString("draftC");s.draftDate=b.getLong("draftD");s.prefStep=b.getInt("prefStep");s.prefCats=b.getInt("prefCats");s.prefGoal=b.getString("prefGoal","");s.prefBudget=b.getString("prefBudget","");return s;}
     @SuppressWarnings("deprecation") private void restoreUi(Bundle state){
-        currentTab=state.getInt("tab",0);widgetDeferredOnboarding=state.getBoolean("defer");overviewMonth.setTimeInMillis(state.getLong("month",System.currentTimeMillis()));
+        currentTab=state.getInt("tab",0);widgetDeferredOnboarding=state.getBoolean("defer");
         ArrayList<Bundle> a=state.getParcelableArrayList("routes");if(a!=null&&!a.isEmpty()){for(int i=0;i<a.size()-1;i++)stack.add(unpack(a.get(i)));screen=unpack(a.get(a.size()-1));}
         render();
     }

@@ -112,6 +112,15 @@ public class PreviewTest {
         assertNotNull(text(a,"NT$135"));assertNotNull(text(a,"飲料"));assertNotNull(text(a,"餐飲"));
         List<Expense> records=new ExpenseStore(a.getFilesDir()).all();assertEquals(2,records.size());assertEquals(135,ExpenseStore.total(records),0);
     }
+    @Test public void currentLedgerRendersWeekMonthYearWithAccessibleChart()throws Exception {
+        MainActivity a=app();skip(a);click(a,"＋ 記一筆");setAmount(a,"125");click(a,"餐飲");click(a,"儲存這一筆");
+        click(a,"看月總覽");assertNotNull(text(a,"每日支出"));
+        click(a,"年");assertNotNull(text(a,"每月支出"));
+        assertNotNull(find(root(a),v->v.getContentDescription()!=null&&v.getContentDescription().toString().startsWith("支出長條圖，")));
+        snap(a,"parity-ledger-year");
+        click(a,"週");assertNotNull(text(a,"每日支出"));
+        snap(a,"parity-ledger-week");
+    }
     @Test public void searchCartPersistenceAndVisuals()throws Exception{
         MainActivity a=app();skip(a);clickUp(exactDesc(a,"搜尋商品"));shadowOf(Looper.getMainLooper()).idle();
         EditText search=(EditText)find(root(a),v->v instanceof EditText);assertNotNull(search);assertTrue(search.hasFocus());
