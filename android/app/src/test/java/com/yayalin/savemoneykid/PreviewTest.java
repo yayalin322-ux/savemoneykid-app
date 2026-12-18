@@ -35,9 +35,15 @@ public class PreviewTest {
         +"{\"id\":2,\"displayName\":\"測試咖啡\",\"category\":\"飲料\",\"currentPrice\":99,\"lowestRecordedPrice\":99,\"recentHighPrice\":99,\"isAtRecordedLow\":true,\"imageUrl\":\"https://img.example/b.png\",\"affiliateUrl\":\"https://aff.example/2\",\"coupangUrl\":\"https://www.tw.coupang.com/products/2\",\"createdAt\":\"2026-12-01T00:00:00Z\",\"lastPriceCheckedAt\":\"2026-12-15T11:00:00Z\",\"sparkline30d\":[{\"price\":99,\"recordedAt\":\"2026-12-15T00:00:00Z\"}]}]}";
     static void clickUp(View v){assertNotNull(v);while(!v.isClickable()&&v.getParent() instanceof View)v=(View)v.getParent();assertTrue(v.performClick());}
     static void click(MainActivity a,String s){View v=text(a,s);assertNotNull(s,v);clickUp(v);}
+    static void openProductByName(MainActivity a,String name){
+        clickUp(exactDesc(a,"搜尋商品"));EditText search=(EditText)find(root(a),v->v instanceof EditText);assertNotNull(search);
+        search.setText("隨行杯");
+        Catalog.Product target=Catalog.ALL.stream().filter(product->product.name.equals(name)).findFirst().orElseThrow();
+        clickUp(exactDesc(a,name+"，範例價 "+MainActivity.money(target.price)));
+    }
     static void setAmount(MainActivity a,String value){EditText field=(EditText)find(root(a),v->v instanceof EditText&&"0".contentEquals(((EditText)v).getHint()));assertNotNull(field);field.setText(value);}
     static void snap(MainActivity a,String name)throws Exception{shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(400));Bitmap b=VisualRenderTest.render(root(a),780,1680);VisualRenderTest.savePng(b,"preview-"+name+".png");b.recycle();}
-    static void skip(MainActivity a){if(text(a,"先跳過")!=null)click(a,"先跳過");}
+    static void skip(MainActivity a){if(text(a,"略過剩餘題目")!=null)click(a,"略過剩餘題目");if(text(a,"略過導覽")!=null)click(a,"略過導覽");}
 
     @Test public void liveCatalogPurchaseAndTargetDrop()throws Exception{
         MainActivity a=app();skip(a);
@@ -80,7 +86,7 @@ public class PreviewTest {
         clickUp(exactDesc(a,"返回"));assertNotNull(text(a,"我已了解"));
         click(a,"隱私權政策");assertNotNull(text(a,"資料存哪裡"));snap(a,"legal-privacy");
         clickUp(exactDesc(a,"返回"));
-        click(a,"我已了解");assertNotNull(text(a,"先跳過"));skip(a);
+        click(a,"我已了解");assertNotNull(text(a,"略過剩餘題目"));skip(a);
         MainActivity b=Robolectric.buildActivity(MainActivity.class).setup().get();
         assertNull(text(b,"我已了解"));assertNotNull(text(b,"省錢屁孩日記"));
         b.showTab(3);assertNotNull(text(b,"設定"));assertNotNull(text(b,"個人"));assertNotNull(text(b,"資料與工具"));
@@ -123,11 +129,18 @@ public class PreviewTest {
         }
     }
     @Test public void onboardingRankingHomeAndDealsVisuals()throws Exception{
-        MainActivity a=app();snap(a,"onboarding");click(a,"想挖好康");snap(a,"category-questions");
-        click(a,"居家生活");click(a,"美妝保養");click(a,"下一步");snap(a,"budget-question");
-        EditText b=(EditText)exactDesc(a,"每月購物預算，台幣");assertNotNull(b);b.setText("3000");click(a,"完成，開始使用");
+        MainActivity a=app();snap(a,"onboarding");click(a,"想挖好康");click(a,"下一題");snap(a,"category-questions");
+        click(a,"居家生活");click(a,"美妝保養");click(a,"下一題");
+        click(a,"好康日曆");click(a,"下一題");click(a,"先看低價商品");click(a,"下一題");
+        click(a,"醫療");click(a,"下一題");snap(a,"budget-question");
+        EditText b=(EditText)exactDesc(a,"每月購物預算，台幣");assertNotNull(b);b.setText("3000");click(a,"開始逛");
+        assertNotNull(text(a,"略過導覽"));snap(a,"parity-onboarding-tour");
+        click(a,"下一步");assertNotNull(text(a,"滑一下就記一筆"));click(a,"略過導覽");
         assertNotNull(text(a,"你的逛法：想挖好康"));assertNotNull(text(a,"購物預算 NT$3,000 · 已記 NT$0"));
-        assertEquals(3,a.getSharedPreferences("preview_local",0).getInt("prefer_cats",0));
+        android.content.SharedPreferences prefs=a.getSharedPreferences("preview_local",0);
+        assertEquals(2,prefs.getStringSet("preferred_tags",Collections.emptySet()).size());
+        assertEquals(3,prefs.getInt("featured_topic",-1));assertEquals(2,prefs.getInt("browse_preference",0));
+        assertEquals("醫療",prefs.getString("quick_category",""));
         snap(a,"home");a.showTab(1);snap(a,"deals");assertNotNull(text(a,"最新收錄"));
         for(String topic:Catalog.TOPICS){click(a,topic);assertNotNull(text(a,topic.equals("好康日曆")?"點一個日期看當天的優惠。":"尚未取得網站商品資料。"));a.getOnBackPressedDispatcher().onBackPressed();}
     }
@@ -256,7 +269,7 @@ public class PreviewTest {
         clickUp(exactDesc(relaunch,"搜尋商品"));assertNotNull(text(relaunch,"隨行杯"));click(relaunch,"清除");assertNull(text(relaunch,"隨行杯"));
     }
     @Test public void detailPagesDoNotRepeatAndEnd()throws Exception{
-        MainActivity a=app();skip(a);a.showTab(1);Catalog.Product pr=Catalog.byId("demo-3");click(a,pr.name);
+        MainActivity a=app();skip(a);Catalog.Product pr=Catalog.byId("demo-3");openProductByName(a,pr.name);
         ScrollView sc=(ScrollView)find(root(a),v->v instanceof ScrollView);assertNotNull(sc);
         for(int i=0;i<12;i++){Bitmap b=VisualRenderTest.render(root(a),780,1680);b.recycle();sc.fullScroll(View.FOCUS_DOWN);shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(650));}
         assertNotNull(text(a,"範例推薦已看完，沒有重複商品。"));
@@ -272,7 +285,7 @@ public class PreviewTest {
         click(a,"我已了解");
         assertNotNull(text(a,"手機條碼載具"));assertFalse(a.getSharedPreferences("preview_local",0).getBoolean("onboarded",false));
         a.getSharedPreferences("tools",0).edit().putString("carrier","/AB1.2+3").commit();a.showTab(3);click(a,"手機載具");snap(a,"carrier");
-        a.showTab(0);assertNotNull(text(a,"先跳過"));skip(a);a.showTab(3);click(a,"手機載具");
+        a.showTab(0);assertNotNull(text(a,"略過剩餘題目"));skip(a);a.showTab(3);click(a,"手機載具");
         View disabled=CarrierWidget.view(a,23).apply(a.getApplicationContext(),null);
         assertEquals(View.GONE,disabled.findViewById(R.id.widget_barcode_image).getVisibility());
         a.getSharedPreferences("tools",0).edit().putBoolean(CarrierWidget.ENABLED,true).commit();
@@ -360,7 +373,7 @@ public class PreviewTest {
         a.getOnBackPressedDispatcher().onBackPressed(); assertNotNull(text(a,day.getDayOfMonth()+" 日的優惠"));
     }
     @Test public void targetPriceIsLocalAndOnlyNamedTestNotifies()throws Exception{
-        MainActivity a=app();skip(a);a.showTab(1);String title=Catalog.byId("demo-3").name;click(a,title);
+        MainActivity a=app();skip(a);String title=Catalog.byId("demo-3").name;openProductByName(a,title);
         View purchase=text(a,"購買");assertNotNull(purchase);assertFalse(purchase.isEnabled());snap(a,"buy-button");
         EditText input=(EditText)exactDesc(a,"目標價，台幣");assertNotNull(input);assertNotNull(text(a,"範例建議價 NT$408"));
         click(a,"帶入建議價");assertEquals("408",input.getText().toString());

@@ -45,11 +45,14 @@ public final class PriceWatches {
         next.append(ZonedDateTime.now().getHour());
         preferences.edit().putString("open_hours",next.toString()).apply();
     }
-    int usualHour(){
+    int usualHour(){return usualHour(java.util.Collections.emptyList());}
+    int usualHour(java.util.List<Expense> ledger){
         int[] counts=new int[24];
         for(String value:preferences.getString("open_hours", "").split(",")){
             try{int hour=Integer.parseInt(value);if(hour>=0&&hour<24)counts[hour]++;}catch(NumberFormatException ignored){ }
         }
+        java.time.ZoneId zone=java.time.ZoneId.systemDefault();
+        for(Expense expense:ledger)if(expense.spentAt>0)counts[java.time.Instant.ofEpochMilli(expense.spentAt).atZone(zone).getHour()]++;
         return activeHour(counts);
     }
     boolean enabled(){return preferences.getBoolean("enabled",true);}
