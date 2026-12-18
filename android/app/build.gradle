@@ -8,11 +8,17 @@ android {
     buildFeatures { buildConfig true }
 
     def isolated = providers.gradleProperty("smkIsolated").orNull == "true"
+    def webClientId = providers.gradleProperty("smkWebClientId").getOrElse("").trim()
+    if (!webClientId.isEmpty() && !(webClientId ==~ /[0-9]{4,24}-[A-Za-z0-9_-]{6,100}\.apps\.googleusercontent\.com/)) {
+        throw new GradleException("smkWebClientId must be a Google Web OAuth client ID")
+    }
 
     defaultConfig {
         // Keep the delivered isolated test package separate from the approved Play application ID.
         applicationId isolated ? 'com.yayalin.savemoneykid.preview.isolatedtest' : 'com.savemoneykid'
         manifestPlaceholders = [applicationLabel: isolated ? '@string/isolated_app_name' : '@string/app_name']
+        buildConfigField 'String', 'SMK_WEB_CLIENT_ID', '"' + webClientId + '"'
+        buildConfigField 'boolean', 'SMK_ISOLATED', isolated.toString()
         minSdk 26
         targetSdk 36
         versionCode 9
@@ -35,6 +41,9 @@ android {
 dependencies {
     implementation 'com.google.android.material:material:1.12.0'
     implementation 'androidx.biometric:biometric:1.1.0'
+    implementation 'androidx.credentials:credentials:1.6.0'
+    implementation 'androidx.credentials:credentials-play-services-auth:1.6.0'
+    implementation 'com.google.android.libraries.identity.googleid:googleid:1.2.1'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.robolectric:robolectric:4.10.3'
     implementation 'com.google.zxing:core:3.5.2'

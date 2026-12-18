@@ -89,6 +89,12 @@ public class MainActivity extends AppCompatActivity {
     private PriceWatches priceWatches;
     private ReviewFootprints footprints;
     private FeedbackRepository feedback;
+    private MemberRepository membership;
+    private GoogleAccountPicker googlePicker;
+    private Screen memberAuthOwner;
+    private MemberRepository.Attempt memberAttempt;
+    private android.os.CancellationSignal googleCancellation;
+    private static final java.util.concurrent.Executor MEMBER_IO=java.util.concurrent.Executors.newSingleThreadExecutor();
     private static final java.util.concurrent.Executor FEEDBACK_IO=java.util.concurrent.Executors.newSingleThreadExecutor();
     private static final LocalAppLock.Session LOCK_SESSION=new LocalAppLock.Session();
     private static final java.util.concurrent.Executor PIN_IO=java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -118,7 +124,7 @@ public class MainActivity extends AppCompatActivity {
     private Expense editingDraft;
     private static final String[] TAB_NAMES={"首頁","逛好康","記帳","設定"};
     private static final int[] TAB_ICONS={R.drawable.smk_nav_home,R.drawable.smk_nav_bag,R.drawable.smk_nav_book,R.drawable.smk_nav_tools};
-    private static final String HOME="home", DEALS="deals", LEDGER="ledger", TOOLS="tools", ADD="add", MONTH="month", SEARCH="search", CART="cart", DETAIL="detail", TOPIC="topic", OFFER="offer", PREF="pref", INTRO="intro", ALERTS="alerts", CONSENT="consent", LEGAL="legal", RECEIPT="receipt", REVIEW="review", SETTING="setting", FAQ="faq", TOUR="tour", FEEDBACK="feedback";
+    private static final String HOME="home", DEALS="deals", LEDGER="ledger", TOOLS="tools", ADD="add", MONTH="month", SEARCH="search", CART="cart", DETAIL="detail", TOPIC="topic", OFFER="offer", PREF="pref", INTRO="intro", ALERTS="alerts", CONSENT="consent", LEGAL="legal", RECEIPT="receipt", REVIEW="review", SETTING="setting", FAQ="faq", TOUR="tour", FEEDBACK="feedback", LOGIN="login", MEMBER_PROFILE="member_profile", MEMBER_DELETION="member_deletion";
     private AppAppearance.Colors palette;
     private final ArrayList<Screen> stack=new ArrayList<>();
     private Screen screen=new Screen(HOME);
@@ -146,6 +152,12 @@ public class MainActivity extends AppCompatActivity {
         ReceiptQr receipt;
         String receiptMessage;
         FeedbackRepository.State feedbackState;
+        MemberRepository.Session memberBinding;
+        MemberRepository.Profile memberProfile,profileConflict;
+        MemberRepository.Fields memberDraft;
+        MemberRepository.Pending deletion;
+        boolean memberBusy, memberLoaded, expiryObserved, clearOccupation;
+        String memberNotice, memberSubject;
         String reportText="",reportNotice;
         int reportCategory;
         boolean reportBusy,reportLoaded;
@@ -198,6 +210,7 @@ public class MainActivity extends AppCompatActivity {
         priceWatches=new PriceWatches(this);
         footprints=new ReviewFootprints(this);
         feedback=createFeedbackRepository();
+        membership=createMemberRepository();googlePicker=createGooglePicker();
         Context app=getApplicationContext();REVIEW_EXPORTS.execute(()->ReviewExport.cleanup(app));
         Sync.loadCache(this);
         restoreLocal();
@@ -239,7 +252,7 @@ public class MainActivity extends AppCompatActivity {
         else if (appPrefs().getInt("legal_version",0)<LEGAL_VERSION) {screen=new Screen(CONSENT); render();}
         else if (CarrierWidget.LEGACY_OPEN.equals(getIntent().getAction())) openCarrier();
         else if (LedgerReminder.OPEN.equals(getIntent().getAction())&&appPrefs().getBoolean("onboarded",false))showTab(2);
-        else if (!appPrefs().getBoolean("onboarded", false)) {screen=new Screen(INTRO); render();}
+        else if (!appPrefs().getBoolean("onboarded", false)) startGuestGate();
         else if(!appPrefs().getBoolean("tour_done",false)){screen=new Screen(TOUR);render();}
         else showTab(0);
     }
@@ -330,7 +343,7 @@ public class MainActivity extends AppCompatActivity {
         if(i<0||i>3) return;
         hideKeyboard(); stack.clear(); currentTab=i;
         if(widgetDeferredOnboarding&&i!=3&&!appPrefs().getBoolean("onboarded",false)){
-            widgetDeferredOnboarding=false;screen=new Screen(INTRO);
+            widgetDeferredOnboarding=false;screen=new Screen(memberConfigured()?LOGIN:INTRO);
         } else screen=new Screen(new String[]{HOME,DEALS,LEDGER,TOOLS}[i]);
         render();
     }
@@ -341,6 +354,7 @@ public class MainActivity extends AppCompatActivity {
         hideKeyboard(); stack.add(screen); screen=next;render();
     }
     private void goBack(){
+        if(LOGIN.equals(screen.kind)){beginGuestPreferences();return;}
         if(TOUR.equals(screen.kind)){if(screen.tourIndex>0){screen.tourIndex--;renderHere();}else finishTour();return;}
         if(questionScreen()&&screen.prefStep>0){moveQuestion(screen.prefStep-1);return;}
         if(!stack.isEmpty()){
@@ -364,6 +378,7 @@ public class MainActivity extends AppCompatActivity {
         ((View)cartShortcutLabel.getParent()).setContentDescription(count>0?"購物車，"+count+" 件":"購物車");
     }
     private void render(){
+        if(memberAuthOwner!=null&&memberAuthOwner!=screen)cancelGoogleAttempt();
         content.removeAllViews();renderedScroll=null;activeSearch=null;preferenceBudgetField=null;
         boolean intro=INTRO.equals(screen.kind);
         backShortcut.setVisibility(stack.isEmpty()&&!(questionScreen()&&screen.prefStep>0)?View.GONE:View.VISIBLE);
@@ -382,6 +397,9 @@ public class MainActivity extends AppCompatActivity {
             case SETTING: barTitle.setText(screen.area.label);panel=buildSetting();break;
             case FAQ: barTitle.setText("常見問題");panel=buildFaq();break;
             case FEEDBACK: barTitle.setText("問題回報");panel=buildFeedback();break;
+            case LOGIN: barTitle.setText("省錢屁孩日記");panel=buildLogin();break;
+            case MEMBER_PROFILE: barTitle.setText("基本資料");panel=buildMemberProfile();break;
+            case MEMBER_DELETION: barTitle.setText("刪除帳號");panel=buildMemberDeletion();break;
             case CONSENT: barTitle.setText("開始之前");panel=buildConsent();break;
             case LEGAL: barTitle.setText("terms".equals(screen.legal)?"服務條款":"隱私權政策");panel=buildLegal();break;
             case ALERTS: barTitle.setText("到價提醒");panel=buildAlerts();break;
@@ -858,7 +876,7 @@ public class MainActivity extends AppCompatActivity {
         priceWatches.recordOpen();
         kickSync();
         if(CarrierWidget.LEGACY_OPEN.equals(getIntent().getAction()))openCarrier();
-        else if(!appPrefs().getBoolean("onboarded",false)){screen=new Screen(INTRO);render();}
+        else if(!appPrefs().getBoolean("onboarded",false))startGuestGate();
         else showTab(0);
     }
     private boolean live(){return Catalog.usingRemote();}
@@ -973,8 +991,7 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout card=hard(palette.card,15);
         switch(screen.area){
             case ACCOUNT:
-                addWithMargin(card,heading("會員帳號",17),0,7);
-                card.addView(caption("不登入也能記帳、看好康及使用購物車。"));break;
+                populateAccount(card);break;
             case APPEARANCE: {
                 addWithMargin(card,heading("App 外觀",17),0,8);
                 AppAppearance.Mode selected=AppAppearance.mode(this);
@@ -1102,6 +1119,323 @@ public class MainActivity extends AppCompatActivity {
     FeedbackRepository createFeedbackRepository(){
         return new FeedbackRepository(new EncryptedJsonVault(getApplicationContext(),"feedback-v1"),MemberTransport::send);
     }
+    String memberAudience(){
+        if(BuildConfig.DEBUG||BuildConfig.SMK_ISOLATED)return "";
+        return BuildConfig.SMK_WEB_CLIENT_ID;
+    }
+    MemberRepository createMemberRepository(){return new MemberRepository(memberAudience(),MemberTransport::send,java.time.Instant::now);}
+    GoogleAccountPicker createGooglePicker(){return new GoogleAccountPicker();}
+    private boolean memberConfigured(){return MemberRepository.clientId(memberAudience());}
+    private void startGuestGate(){screen=new Screen(memberConfigured()?LOGIN:INTRO);render();}
+    private void beginGuestPreferences(){screen=new Screen(INTRO);render();}
+    private View buildLogin(){
+        ScrollView view=page();LinearLayout col=column(view);Screen owner=screen;
+        LinearLayout hero=hard(palette.peach,20);addWithMargin(hero,heading("省錢屁孩日記",27),0,8);
+        addWithMargin(hero,caption("不登入也能記帳、使用購物車和看好康。Google 登入用來管理會員基本資料與刪除帳號。"),0,10);
+        TextView sign=action(owner.memberBusy?"正在登入…":"使用 Google 登入",palette.yellow,()->beginGoogle(owner,false));sign.setEnabled(!owner.memberBusy);
+        addWithMargin(hero,sign,0,7);
+        addWithMargin(hero,action("先不登入，直接開始",palette.card,()->{cancelGoogleAttempt();beginGuestPreferences();}),0,6);
+        if(owner.memberNotice!=null)addWithMargin(hero,banner(owner.memberNotice),4,4);
+        addWithMargin(col,hero,14,10);return view;
+    }
+    private void populateAccount(LinearLayout card){
+        Screen owner=screen;MemberRepository.Session session=membership.current();
+        addWithMargin(card,heading("會員帳號",17),0,7);
+        if(session==null){
+            if(memberConfigured()){
+                TextView sign=action(owner.memberBusy?"正在登入…":"使用 Google 登入",palette.yellow,()->beginGoogle(owner,false));
+                sign.setEnabled(!owner.memberBusy);addWithMargin(card,sign,0,8);
+            }else addWithMargin(card,banner("這個版本尚未設定 Android Google 登入。"),0,7);
+            card.addView(caption("不登入也能記帳、看好康及使用購物車。"));
+        }else{
+            addWithMargin(card,heading(session.label,16),0,7);
+            addWithMargin(card,caption("只有你選填並儲存的會員基本資料會同步。記帳、購物車、推薦偏好和使用習慣不會傳到會員服務。"),0,9);
+            addWithMargin(card,action("基本資料",palette.card,()->open(new Screen(MEMBER_PROFILE))),0,6);
+            addWithMargin(card,action("登出",palette.cream,()->{
+                cancelGoogleAttempt();MemberRepository.Session old=membership.signOut();googlePicker.clear(this);
+                MEMBER_IO.execute(()->membership.revoke(old));owner.memberNotice="已登出這支手機。";redrawMember(owner);
+            }),0,5);
+        }
+        if(owner.memberNotice!=null)addWithMargin(card,banner(owner.memberNotice),5,6);
+        divider(card);addWithMargin(card,action("申請刪除帳號",palette.card,()->open(new Screen(MEMBER_DELETION))),0,5);
+    }
+    private void cancelGoogleAttempt(){
+        MemberRepository.Attempt pending=memberAttempt;Screen owner=memberAuthOwner;android.os.CancellationSignal signal=googleCancellation;
+        googleCancellation=null;memberAttempt=null;memberAuthOwner=null;
+        if(owner!=null)owner.memberBusy=false;
+        if(pending!=null&&membership!=null)membership.abandon(pending);
+        if(signal!=null)signal.cancel();
+    }
+    private void redrawMember(Screen owner){if(screen==owner&&!isDestroyed()&&!isFinishing())renderHere();}
+    private boolean googleStill(Screen owner,MemberRepository.Attempt attempt){return owner==memberAuthOwner&&attempt==memberAttempt&&owner==screen&&!isDestroyed()&&!isFinishing();}
+    private void beginGoogle(Screen owner,boolean reauth){
+        if(owner!=screen||owner.memberBusy||memberAttempt!=null||!memberConfigured()||LOCK_SESSION.locked(appLock.enabled()))return;
+        final MemberRepository.Attempt attempt;
+        try{attempt=membership.begin(reauth);}catch(Exception failure){owner.memberNotice=memberProblem(failure);redrawMember(owner);return;}
+        owner.memberBusy=true;owner.memberNotice=null;memberAuthOwner=owner;memberAttempt=attempt;
+        android.os.CancellationSignal cancellation=new android.os.CancellationSignal();googleCancellation=cancellation;
+        redrawMember(owner);
+        MEMBER_IO.execute(()->{
+            MemberRepository.Challenge challenge=null;String problem=null;
+            try{challenge=membership.challenge(attempt);}catch(Exception e){problem=memberProblem(e);}
+            MemberRepository.Challenge ready=challenge;String error=problem;
+            runOnUiThread(()->{
+                if(!googleStill(owner,attempt))return;
+                if(ready==null){cancelGoogleAttempt();owner.memberNotice=error;redrawMember(owner);return;}
+                if(!activityForeground||LOCK_SESSION.locked(appLock.enabled())){
+                    cancelGoogleAttempt();owner.memberNotice="沒有開啟 Google 登入，可回到 App 後再試。";redrawMember(owner);return;
+                }
+                googlePicker.request(this,memberAudience(),ready.nonce,cancellation,(proof,outcome)->{
+                    if(!googleStill(owner,attempt))return;
+                    if(proof==null){
+                        cancelGoogleAttempt();owner.memberNotice="no_account".equals(outcome)?"這支手機沒有可用的 Google 帳號。":"cancelled".equals(outcome)?"沒有完成 Google 登入。":"目前無法使用 Google 登入，請稍後再試。";
+                        redrawMember(owner);return;
+                    }
+                    MEMBER_IO.execute(()->finishGoogle(owner,attempt,ready,proof,reauth));
+                });
+            });
+        });
+    }
+    private void finishGoogle(Screen owner,MemberRepository.Attempt attempt,MemberRepository.Challenge challenge,String proof,boolean reauth){
+        MemberRepository.Session verified=null;String issue=null;
+        try{verified=membership.finish(attempt,challenge,proof);}catch(Exception error){issue=memberProblem(error);membership.abandon(attempt);}
+        MemberRepository.Session issued=verified;String problem=issue;
+        runOnUiThread(()->{
+            if(!googleStill(owner,attempt)){
+                if(issued!=null&&membership.current()==issued){membership.signOut();MEMBER_IO.execute(()->membership.revoke(issued));}
+                return;
+            }
+            owner.memberBusy=false;memberAttempt=null;memberAuthOwner=null;googleCancellation=null;
+            owner.memberNotice=issued==null?problem:reauth?"已重新驗證同一個 Google 帳號。請再次確認才送出申請。":null;
+            if(issued!=null&&LOGIN.equals(owner.kind)){beginGuestPreferences();return;}
+            if(issued!=null&&(MEMBER_PROFILE.equals(owner.kind)||MEMBER_DELETION.equals(owner.kind))){
+                owner.memberLoaded=false;owner.memberBinding=null;
+            }
+            redrawMember(owner);
+        });
+    }
+    private static String memberProblem(Exception error){
+        String code=error instanceof MemberRepository.Failure?((MemberRepository.Failure)error).code:"";
+        int status=error instanceof MemberRepository.Failure?((MemberRepository.Failure)error).status:0;
+        if("account_mismatch".equals(code))return "請選擇原本登入的同一個 Google 帳號。";
+        if("reauth_required".equals(code))return "需要再次驗證同一個 Google 帳號。驗證不會自動送出申請。";
+        if("invalid_gender".equals(code))return "性別欄請用一行文字，最多 32 個字。";
+        if("invalid_birth_date".equals(code))return "生日必須是有效的日期，且不能晚於今天。";
+        if("invalid_occupation".equals(code))return "請從清單選擇職業，或留空。";
+        if("stale_deletion".equals(code))return "這筆申請已變更，或超過可取消時間。請重新查詢。";
+        if("invalid_proof".equals(code)||"expired_challenge".equals(code)||"invalid_google_proof".equals(code))return "Google 驗證沒有完成，請重新登入。";
+        if(status==401||"session_changed".equals(code))return "登入已失效，請重新登入後再試。";
+        if(status==404||status==503)return "會員服務目前無法使用，請稍後再試。";
+        return "沒有收到成功回覆。請重新查詢，不會自動重送變更。";
+    }
+    private boolean memberGate(LinearLayout body,Screen route,MemberRepository.Session session){
+        if(route.memberNotice!=null)addWithMargin(body,banner(route.memberNotice),0,8);
+        if(session!=null){
+            if(route.memberSubject!=null&&!route.memberSubject.equals(session.subject)){
+                route.expiryObserved=false;route.clearOccupation=false;route.memberNotice=null;
+            }
+            route.memberSubject=session.subject;return false;
+        }
+        route.memberBinding=null;route.memberLoaded=false;route.memberProfile=null;route.memberDraft=null;route.profileConflict=null;
+        route.deletion=null;
+        addWithMargin(body,caption("先用要管理的 Google 帳號登入。"),0,8);
+        if(memberConfigured()){
+            TextView button=action(route.memberBusy?"正在登入…":"使用 Google 登入",palette.yellow,()->beginGoogle(route,false));button.setEnabled(!route.memberBusy);addWithMargin(body,button,0,7);
+        }else addWithMargin(body,banner("這個版本尚未設定 Android Google 登入。"),0,8);
+        return true;
+    }
+    private View buildMemberProfile(){
+        Screen owner=screen;ScrollView view=page();LinearLayout col=column(view);MemberRepository.Session session=membership.current();
+        if(memberGate(col,owner,session))return view;
+        addWithMargin(col,caption("目前帳號："+session.label),0,7);
+        if(owner.memberBinding!=session){owner.memberBinding=session;owner.memberLoaded=false;owner.memberProfile=null;owner.memberDraft=null;owner.profileConflict=null;owner.clearOccupation=false;}
+        if(owner.memberProfile==null){
+            if(!owner.memberLoaded&&!owner.memberBusy)col.post(()->{if(screen==owner&&!owner.memberLoaded)loadMember(owner,session,false);});
+            addWithMargin(col,caption(owner.memberBusy||!owner.memberLoaded?"正在讀取基本資料…":"還沒有取得這個帳號的基本資料。"),0,8);
+            if(owner.memberLoaded&&!owner.memberBusy)addWithMargin(col,action("重新讀取",palette.card,()->loadMember(owner,session,false)),0,8);
+            return view;
+        }
+        MemberRepository.Profile base=owner.memberProfile;MemberRepository.Fields form=owner.memberDraft;
+        LinearLayout card=hard(palette.card,14);
+        addWithMargin(card,caption("只有按下儲存才會同步下列選填欄位。帳本與購物車不會同步。"),0,7);
+        addWithMargin(card,heading("性別（選填）",16),3,4);
+        EditText gender=new EditText(this);gender.setSingleLine(true);gender.setSaveEnabled(false);gender.setTextColor(palette.ink);
+        gender.setHint("可自行填寫，或留空");gender.setContentDescription("性別，選填");gender.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        gender.setFilters(new InputFilter[]{new InputFilter.LengthFilter(64)});gender.setText(form.gender==null?"":form.gender);gender.setEnabled(!owner.memberBusy&&owner.profileConflict==null);
+        addWithMargin(card,gender,0,7);
+        gender.addTextChangedListener(new TextWatcher(){
+            public void beforeTextChanged(CharSequence text,int start,int count,int after){}
+            public void onTextChanged(CharSequence text,int start,int before,int count){String value=text.toString().trim();MemberRepository.Fields draft=owner.memberDraft;owner.memberDraft=new MemberRepository.Fields(value.isEmpty()?null:value,draft.birthDate,draft.occupation);}
+            public void afterTextChanged(Editable edited){}
+        });
+        addWithMargin(card,heading("生日（選填）",16),3,5);
+        LinearLayout date=row();TextView selectDate=action(form.birthDate==null?"選擇生日":form.birthDate,palette.card,()->chooseBirthday(owner));
+        selectDate.setEnabled(!owner.memberBusy&&owner.profileConflict==null);weight(date,selectDate);
+        if(form.birthDate!=null){hspace(date,7);TextView clear=action("清除生日",palette.cream,()->{MemberRepository.Fields value=owner.memberDraft;owner.memberDraft=new MemberRepository.Fields(value.gender,null,value.occupation);redrawMember(owner);});clear.setEnabled(!owner.memberBusy&&owner.profileConflict==null);date.addView(clear);}
+        addWithMargin(card,date,0,8);
+        addWithMargin(card,heading("職業（選填）",16),3,4);
+        int chosen=java.util.Arrays.asList(MemberRepository.OCCUPATIONS).indexOf(form.occupation);
+        TextView occupation=action(chosen<0?"未設定":MemberRepository.OCCUPATION_LABELS[chosen],palette.card,()->chooseOccupation(owner));
+        occupation.setEnabled(!owner.memberBusy&&owner.profileConflict==null);addWithMargin(card,occupation,0,8);
+        if(base.occupationNeedsReview){
+            addWithMargin(card,caption("網站有一個舊的職業欄位。留空會保留舊值，除非你選擇清除。"),0,6);
+            if(form.occupation==null&&owner.profileConflict==null)addWithMargin(card,settingSwitch("清除網站上的舊值",owner.clearOccupation,on->owner.clearOccupation=on),0,5);
+        }
+        if(owner.profileConflict!=null){
+            addWithMargin(card,banner("其他裝置已更新。先核對網站欄位與這次修改，再決定保留哪一版；不會自動儲存。"),0,9);
+            addWithMargin(card,action("比較兩個版本",palette.yellow,()->showProfileConflict(owner)),0,7);
+        }else{
+            TextView save=action(owner.memberBusy?"儲存中…":"儲存基本資料",palette.yellow,()->{
+                if(owner.memberBusy)return;
+                if(owner.clearOccupation&&owner.memberDraft.occupation==null){new AlertDialog.Builder(this).setTitle("清除網站上的舊職業？")
+                    .setMessage("確認後才會清除這個帳號的舊職業欄位。其他欄位依目前表單儲存。")
+                    .setNegativeButton("取消",null).setPositiveButton("確認儲存",(d,w)->saveProfile(owner,session)).show();}
+                else saveProfile(owner,session);
+            });save.setEnabled(!owner.memberBusy);addWithMargin(card,save,0,5);
+        }
+        addWithMargin(col,card,0,10);return view;
+    }
+    private void chooseBirthday(Screen owner){
+        java.time.LocalDate today=java.time.LocalDate.now(MemberRepository.TAIPEI);
+        String value=owner.memberDraft.birthDate;java.time.LocalDate existing=value==null?today.minusYears(25):java.time.LocalDate.parse(value);
+        DatePickerDialog picker=new DatePickerDialog(this,(v,year,month,day)->{
+            if(screen!=owner||owner.memberDraft==null)return;
+            MemberRepository.Fields fields=owner.memberDraft;
+            owner.memberDraft=new MemberRepository.Fields(fields.gender,java.time.LocalDate.of(year,month+1,day).toString(),fields.occupation);redrawMember(owner);
+        },existing.getYear(),existing.getMonthValue()-1,existing.getDayOfMonth());
+        Calendar ceiling=Calendar.getInstance();ceiling.set(today.getYear(),today.getMonthValue()-1,today.getDayOfMonth(),23,59,59);
+        Calendar floor=Calendar.getInstance();floor.set(1900,0,1,0,0,0);picker.getDatePicker().setMinDate(floor.getTimeInMillis());picker.getDatePicker().setMaxDate(ceiling.getTimeInMillis());picker.show();
+    }
+    private void chooseOccupation(Screen owner){
+        String[] labels=new String[MemberRepository.OCCUPATION_LABELS.length+1];labels[0]="未設定";System.arraycopy(MemberRepository.OCCUPATION_LABELS,0,labels,1,MemberRepository.OCCUPATION_LABELS.length);
+        int old=java.util.Arrays.asList(MemberRepository.OCCUPATIONS).indexOf(owner.memberDraft.occupation)+1;
+        new AlertDialog.Builder(this).setTitle("選擇職業").setSingleChoiceItems(labels,old,(dialog,choice)->{
+            if(screen==owner&&owner.memberDraft!=null){MemberRepository.Fields fields=owner.memberDraft;owner.memberDraft=new MemberRepository.Fields(fields.gender,fields.birthDate,choice==0?null:MemberRepository.OCCUPATIONS[choice-1]);if(choice!=0)owner.clearOccupation=false;redrawMember(owner);}
+            dialog.dismiss();
+        }).setNegativeButton("取消",null).show();
+    }
+    private void showProfileConflict(Screen owner){
+        MemberRepository.Profile base=owner.memberProfile, latest=owner.profileConflict;MemberRepository.Fields draft=owner.memberDraft;
+        if(base==null||latest==null||draft==null)return;
+        MemberRepository.Merge merge=MemberRepository.merge(base,draft,latest);
+        StringBuilder preview=new StringBuilder();String[] fields={"性別","生日","職業"};
+        for(int i=0;i<3;i++){
+            preview.append(fields[i]).append("\n網站：").append(profileLabel(latest.fields.at(i),i)).append("\n這次修改：").append(profileLabel(merge.keepingEdits.at(i),i)).append("\n\n");
+        }
+        new AlertDialog.Builder(this).setTitle("比較基本資料欄位").setMessage(preview.toString().trim())
+            .setNeutralButton("稍後處理",null).setNegativeButton("衝突欄位用網站值",(d,w)->applyProfileMerge(owner,latest,merge.keepingServer))
+            .setPositiveButton("保留這次修改",(d,w)->applyProfileMerge(owner,latest,merge.keepingEdits)).show();
+    }
+    private static String profileLabel(String value,int field){
+        if(value==null)return "未設定";
+        if(field!=2)return value;
+        int choice=java.util.Arrays.asList(MemberRepository.OCCUPATIONS).indexOf(value);return choice>=0?MemberRepository.OCCUPATION_LABELS[choice]:"待確認";
+    }
+    private void applyProfileMerge(Screen owner,MemberRepository.Profile latest,MemberRepository.Fields keep){
+        if(screen!=owner||owner.profileConflict!=latest)return;
+        owner.memberProfile=latest;owner.memberDraft=keep;owner.profileConflict=null;owner.clearOccupation=false;
+        owner.memberNotice="已套用到這支手機上的編輯畫面，還沒儲存到網站。";redrawMember(owner);
+    }
+    private View buildMemberDeletion(){
+        Screen owner=screen;ScrollView page=page();LinearLayout col=column(page);MemberRepository.Session session=membership.current();
+        addWithMargin(col,caption("申請後有 30 天可取消，以網站顯示的期限為準。若未取消，伺服器會依網站的刪除流程處理。這支手機上的帳本與載具不會因此移除。"),0,8);
+        if(memberGate(col,owner,session)){
+            addWithMargin(col,action("在網站管理刪除帳號",palette.card,this::openWebDeletion),0,7);
+            return page;
+        }
+        addWithMargin(col,caption("目前帳號："+session.label),0,8);
+        if(owner.memberBinding!=session){owner.memberBinding=session;owner.memberLoaded=false;owner.deletion=null;}
+        if(!owner.memberLoaded&&!owner.memberBusy)col.post(()->{if(screen==owner&&!owner.memberLoaded)loadMember(owner,session,true);});
+        if(owner.memberBusy||!owner.memberLoaded)addWithMargin(col,caption("正在查詢刪除申請…"),0,7);
+        else if(owner.deletion!=null){
+            MemberRepository.Pending pending=owner.deletion;
+            String time=taipeiDate(pending.cancelBy.toEpochMilli(),"yyyy/MM/dd HH:mm")+"（台灣時間）";
+            boolean cancellable=pending.canCancel(java.time.Instant.now());
+            addWithMargin(col,banner(cancellable?"已向網站提出申請。可在 "+time+" 前取消。":"可取消時間已過。實際刪除結果尚未確認，請以網站狀態為準。"),0,8);
+            if(cancellable)addWithMargin(col,action("取消刪除申請",palette.card,()->new AlertDialog.Builder(this).setTitle("取消這筆刪除申請？")
+                .setMessage("會向網站取消 "+session.label+" 的目前申請。")
+                .setNegativeButton("返回",null).setPositiveButton("確認取消申請",(d,w)->changeDeletion(owner,session,pending,false)).show()),0,7);
+        }else if(owner.expiryObserved){
+            addWithMargin(col,banner("查不到目前的刪除申請，這不代表帳號已經刪除。可以重新查詢。"),0,8);
+        }else if(owner.memberNotice==null||owner.memberNotice.startsWith("已")||owner.memberNotice.startsWith("需要")){
+            addWithMargin(col,action("申請刪除帳號",palette.peach,()->new AlertDialog.Builder(this).setTitle("確認申請刪除帳號？")
+                .setMessage("帳號："+session.label+"\n\n這會向網站申請刪除會員帳號及相關會員資料。你可以在網站顯示的期限前取消。")
+                .setNegativeButton("返回",null).setPositiveButton("確認送出申請",(d,w)->changeDeletion(owner,session,null,true)).show()),0,7);
+        }
+        if(owner.memberNotice!=null&&owner.memberNotice.startsWith("需要"))
+            addWithMargin(col,action("重新驗證 Google 帳號",palette.yellow,()->beginGoogle(owner,true)),0,7);
+        if(!owner.memberBusy&&owner.memberLoaded)addWithMargin(col,action("重新查詢",palette.card,()->loadMember(owner,session,true)),0,7);
+        addWithMargin(col,action("在網站管理刪除帳號",palette.card,this::openWebDeletion),0,7);
+        return page;
+    }
+    private void openWebDeletion(){
+        try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://savemoneykid.yayalin.com/account#delete-account")));}
+        catch(android.content.ActivityNotFoundException unavailable){toast("無法開啟網站");}
+    }
+    private void loadMember(Screen owner,MemberRepository.Session session,boolean requestStatus){
+        if(screen!=owner||owner.memberBusy||membership.current()!=session||LOCK_SESSION.locked(appLock.enabled()))return;
+        owner.memberBusy=true;
+        boolean expired=owner.deletion!=null&&!owner.deletion.canCancel(java.time.Instant.now());
+        // Keep a pending status visible only while its exact signed-in generation is current.
+        redrawMember(owner);
+        MEMBER_IO.execute(()->{
+            MemberRepository.Profile profile=null;MemberRepository.Pending pending=null;String error=null;
+            try{if(requestStatus)pending=membership.deletion(session);else profile=membership.profile(session);}catch(Exception e){error=memberProblem(e);}
+            MemberRepository.Profile data=profile;MemberRepository.Pending result=pending;String failure=error;
+            runOnUiThread(()->{
+                if(owner.memberBinding!=session)return;
+                owner.memberLoaded=true;owner.memberBusy=false;
+                if(failure==null){
+                    if(requestStatus){owner.deletion=result;owner.expiryObserved|=expired;}
+                    else{owner.memberProfile=data;owner.memberDraft=data.fields;owner.profileConflict=null;owner.clearOccupation=false;}
+                }else if(requestStatus){owner.deletion=null;owner.expiryObserved|=expired;}
+                // Preserve a successful reauth instruction after the mandatory status refresh.
+                if(failure!=null||owner.memberNotice==null||!owner.memberNotice.startsWith("已重新驗證"))owner.memberNotice=failure;
+                redrawMember(owner);
+            });
+        });
+    }
+    private void saveProfile(Screen owner,MemberRepository.Session session){
+        if(screen!=owner||owner.memberBusy||owner.profileConflict!=null||owner.memberProfile==null||membership.current()!=session||LOCK_SESSION.locked(appLock.enabled()))return;
+        owner.memberBusy=true;owner.memberNotice=null;MemberRepository.Fields fields=owner.memberDraft;
+        long revision=owner.memberProfile.revision;boolean clear=owner.clearOccupation&&fields.occupation==null;
+        redrawMember(owner);
+        MEMBER_IO.execute(()->{
+            MemberRepository.Profile saved=null,conflict=null;String issue=null;
+            try{saved=membership.save(session,revision,fields,clear);}catch(MemberRepository.ProfileConflict e){conflict=e.latest;}catch(Exception e){issue=memberProblem(e);}
+            MemberRepository.Profile result=saved,latest=conflict;String problem=issue;
+            runOnUiThread(()->{
+                if(owner.memberBinding!=session)return;
+                owner.memberBusy=false;
+                if(result!=null){owner.memberProfile=result;owner.memberDraft=result.fields;owner.clearOccupation=false;owner.memberNotice="基本資料已儲存。";}
+                else if(latest!=null)owner.profileConflict=latest;
+                else owner.memberNotice=problem;
+                redrawMember(owner);
+            });
+        });
+    }
+    private void changeDeletion(Screen owner,MemberRepository.Session session,MemberRepository.Pending pending,boolean submit){
+        if(screen!=owner||owner.memberBusy||owner.expiryObserved||membership.current()!=session||LOCK_SESSION.locked(appLock.enabled()))return;
+        if(submit&&owner.deletion!=null||!submit&&(pending==null||owner.deletion!=pending||!pending.canCancel(java.time.Instant.now())))return;
+        owner.memberBusy=true;owner.memberNotice=null;redrawMember(owner);
+        MEMBER_IO.execute(()->{
+            MemberRepository.Pending receipt=null;String problem=null;boolean ok=false,changed=false;
+            try{if(submit)receipt=membership.requestDeletion(session);else membership.cancel(session,pending);ok=true;}
+            catch(MemberRepository.DeletionChanged mismatch){receipt=mismatch.latest;problem="這筆申請已變更，沒有取消。請確認新的網站狀態。";changed=true;}
+            catch(Exception e){problem=memberProblem(e);}
+            MemberRepository.Pending update=receipt;String issue=problem;boolean done=ok,replace=changed;
+            runOnUiThread(()->{
+                if(owner.memberBinding!=session)return;
+                owner.memberBusy=false;owner.memberLoaded=true;
+                if(done||replace)owner.deletion=update;
+                // An unknown outcome cannot authorize another mutation until a fresh read.
+                if(!done&&!replace){owner.deletion=null;}
+                owner.memberNotice=done?(submit?"已送出刪除申請。":"已取消刪除申請。") : issue;
+                redrawMember(owner);
+            });
+        });
+    }
+
     private void loadReports(Screen route){
         if(route.reportBusy)return;
         route.reportBusy=true;route.reportNotice=null;
@@ -2023,7 +2357,7 @@ public class MainActivity extends AppCompatActivity {
     }
     @Override protected void onPause(){activityForeground=false;removeCelebration();if(appLock.enabled())hideAppBehindCover();super.onPause();}
     @Override protected void onDestroy(){
-        clearPendingReviewShare();deviceAuthorization=null;
+        clearPendingReviewShare();deviceAuthorization=null;cancelGoogleAttempt();if(membership!=null)membership.signOut();
         if(!isChangingConfigurations())LOCK_SESSION.reset();
         super.onDestroy();
     }
@@ -2305,7 +2639,7 @@ public class MainActivity extends AppCompatActivity {
         addWithMargin(column,action("重新掃描發票",palette.card,()->{route.receipt=null;route.receiptMessage=null;renderHere();}),0,10);
         return scroll;
     }
-    private boolean questionScreen(){return INTRO.equals(screen.kind)||PREF.equals(screen.kind)||CONSENT.equals(screen.kind)||TOUR.equals(screen.kind);}
+    private boolean questionScreen(){return INTRO.equals(screen.kind)||PREF.equals(screen.kind)||CONSENT.equals(screen.kind)||TOUR.equals(screen.kind)||LOGIN.equals(screen.kind);}
     private java.util.Set<String> preferredTags(){return appPrefs().getStringSet("preferred_tags",java.util.Collections.emptySet());}
     private int budget(){return appPrefs().getInt("shopping_budget",0);}
     private Screen newPreferences(){

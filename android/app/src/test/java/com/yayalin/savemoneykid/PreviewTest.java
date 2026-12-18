@@ -191,6 +191,57 @@ public class PreviewTest {
         clickUp(chip);assertEquals(1,new ExpenseStore(a.getFilesDir()).all().size());
         assertNotNull(text(a,"已存 NT$68 · 午餐"));
     }
+    public static class MemberPreviewActivity extends MainActivity {
+        int proofCount;
+        final java.util.concurrent.atomic.AtomicInteger profilePuts=new java.util.concurrent.atomic.AtomicInteger(), deletionPosts=new java.util.concurrent.atomic.AtomicInteger(), deletionDeletes=new java.util.concurrent.atomic.AtomicInteger();
+        private boolean pending;
+        @Override String memberAudience(){return MemberRepositoryTest.AUDIENCE;}
+        @Override GoogleAccountPicker createGooglePicker(){return new GoogleAccountPicker(){
+            @Override void request(android.app.Activity activity,String audience,String nonce,android.os.CancellationSignal cancel,Callback callback){
+                proofCount++;try{callback.finish(MemberRepositoryTest.proof("fixture_subject",nonce,audience),null);}catch(Exception ignored){callback.finish(null,"test_error");}
+            }
+            @Override void clear(android.content.Context context){}
+        };}
+        @Override MemberRepository createMemberRepository(){
+            return new MemberRepository(memberAudience(),(verb,path,payload,bearer,key)->{
+                if(path.equals(MemberRepository.CHALLENGE))return MemberRepositoryTest.challenge();
+                if(path.equals(MemberRepository.EXCHANGE))return MemberRepositoryTest.session();
+                assertEquals("synthetic-session",bearer);assertNull(key);
+                if(path.equals(MemberRepository.PROFILE)){
+                    if("PUT".equals(verb))profilePuts.incrementAndGet();
+                    return FeedbackRepositoryTest.fixture(200,"{\"version\":1,\"revision\":"+(4+profilePuts.get())+",\"profile\":{\"gender\":null,\"birthDate\":\"2000-02-29\",\"occupation\":\"student\"}}");
+                }
+                if(path.equals(MemberRepository.DELETION)){
+                    if("POST".equals(verb)){
+                        if(deletionPosts.incrementAndGet()==1)return FeedbackRepositoryTest.fixture(403,"{\"error\":\"reauth_required\"}");
+                        pending=true;
+                    }
+                    if("DELETE".equals(verb)){deletionDeletes.incrementAndGet();pending=false;}
+                    if(pending)return FeedbackRepositoryTest.fixture(200,"{\"version\":1,\"status\":\"pending\",\"requestId\":\"test-request\",\"requestedAt\":\"2026-12-18T16:00:00Z\",\"scheduledFor\":\"2027-01-17T16:00:00Z\"}");
+                    return FeedbackRepositoryTest.fixture(200,"{\"version\":1,\"status\":\"none\"}");
+                }
+                throw new AssertionError(path);
+            },()->MemberRepositoryTest.NOW);
+        }
+    }
+    @Test public void memberAppCanEditAndDeliberatelyRequestOrCancelDeletionWithReauthentication()throws Exception{
+        org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("preview_local",0).edit().putInt("legal_version",2).commit();
+        MemberPreviewActivity a=Robolectric.buildActivity(MemberPreviewActivity.class).setup().get();
+        click(a,"先不登入，直接開始");skip(a);a.showTab(3);click(a,"帳號");click(a,"使用 Google 登入");
+        flushUiUntil(()->text(a,"基本資料")!=null);assertEquals(1,a.proofCount);
+        click(a,"基本資料");flushUiUntil(()->text(a,"儲存基本資料")!=null);assertNotNull(text(a,"2000-02-29"));
+        snap(a,"parity-member-profile");assertEquals(0,a.profilePuts.get());click(a,"儲存基本資料");
+        flushUiUntil(()->text(a,"基本資料已儲存。")!=null);assertEquals(1,a.profilePuts.get());
+        clickUp(exactDesc(a,"返回"));click(a,"申請刪除帳號");flushUiUntil(()->text(a,"重新查詢")!=null&&text(a,"申請刪除帳號")!=null);click(a,"申請刪除帳號");
+        org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();
+        flushUiUntil(()->text(a,"重新驗證 Google 帳號")!=null);assertEquals(1,a.deletionPosts.get());
+        click(a,"重新驗證 Google 帳號");flushUiUntil(()->text(a,"申請刪除帳號")!=null&&text(a,"重新查詢")!=null);
+        assertEquals(2,a.proofCount);assertEquals(1,a.deletionPosts.get());
+        click(a,"申請刪除帳號");org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();
+        flushUiUntil(()->text(a,"取消刪除申請")!=null);snap(a,"parity-member-deletion");
+        click(a,"取消刪除申請");org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();
+        flushUiUntil(()->text(a,"已取消刪除申請。")!=null);assertEquals(1,a.deletionDeletes.get());
+    }
     public static class FeedbackPreviewActivity extends MainActivity {
         final java.util.concurrent.atomic.AtomicInteger calls=new java.util.concurrent.atomic.AtomicInteger();
         @Override FeedbackRepository createFeedbackRepository(){
