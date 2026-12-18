@@ -4,20 +4,19 @@ plugins {
 
 android {
     namespace 'com.yayalin.savemoneykid'
-    compileSdk 35
+    compileSdk 36
     buildFeatures { buildConfig true }
 
     def isolated = providers.gradleProperty("smkIsolated").orNull == "true"
 
     defaultConfig {
-        // 上架 Google Play 前可以再改；第一次上傳 Play 後 applicationId 就不可變更。
-        applicationId 'com.yayalin.savemoneykid.preview'
+        // Keep the delivered isolated test package separate from the approved Play application ID.
+        applicationId isolated ? 'com.yayalin.savemoneykid.preview.isolatedtest' : 'com.savemoneykid'
         manifestPlaceholders = [applicationLabel: isolated ? '@string/isolated_app_name' : '@string/app_name']
         minSdk 26
-        targetSdk 34
+        targetSdk 36
         versionCode 9
         versionName isolated ? '0.4.1-test' : '0.4.1'
-        if (isolated) applicationIdSuffix '.isolatedtest'
     }
 
     testOptions {

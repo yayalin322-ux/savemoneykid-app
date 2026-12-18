@@ -173,7 +173,19 @@ public class MainActivity extends AppCompatActivity {
         content = new FrameLayout(this);
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1f));
         root.addView(buildNav());
+        // Android 15+ draws under the system bars once this app targets API 36.
+        // Keep toolbar, navigation and focused input above bars, cutouts and the keyboard.
+        if(Build.VERSION.SDK_INT>=35){
+            w.setDecorFitsSystemWindows(false);
+            root.setOnApplyWindowInsetsListener((view,insets)->{
+                android.graphics.Insets safe=insets.getInsets(android.view.WindowInsets.Type.systemBars()
+                    |android.view.WindowInsets.Type.displayCutout()|android.view.WindowInsets.Type.ime());
+                view.setPadding(safe.left,safe.top,safe.right,safe.bottom);
+                return insets;
+            });
+        }
         setContentView(root);
+        if(Build.VERSION.SDK_INT>=35)root.requestApplyInsets();
         root.requestFocus();
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() { goBack(); }
@@ -310,7 +322,7 @@ public class MainActivity extends AppCompatActivity {
             case DEALS: barTitle.setText("逛好康");panel=buildDeals();break;
             case LEDGER: barTitle.setText("記帳");panel=buildLedger();break;
             case ADD: barTitle.setText(screen.expenseId>0?"編輯支出":"記一筆");panel=buildAdd();break;
-            case MONTH: barTitle.setText("月總覽");panel=buildOverview();break;
+            case MONTH: barTitle.setText("記帳統計");panel=buildOverview();break;
             case RECEIPT: barTitle.setText("掃描紙本發票");panel=buildReceipt();break;
             case TOOLS: barTitle.setText("設定");panel=buildTools();break;
             case CONSENT: barTitle.setText("開始之前");panel=buildConsent();break;
@@ -592,7 +604,7 @@ public class MainActivity extends AppCompatActivity {
         col.setPadding(p, dp(16), p, dp(24));
         sv.addView(col);
 
-        addWithMargin(col, label("月總覽", 24, INK, Typeface.BOLD), 0, 12);
+
 
         LinearLayout periods=row();
         LedgerStats.Period[] ordered=LedgerStats.Period.values(); String[] names={"週","月","年"};
@@ -617,7 +629,9 @@ public class MainActivity extends AppCompatActivity {
         addWithMargin(totalCard,label(money(total),32,ACCENT,Typeface.BOLD),2,8);
         if(!items.isEmpty()){
             totalCard.addView(heading(screen.statsPeriod==LedgerStats.Period.YEAR?"每月支出":"每日支出",15));
-            addWithMargin(totalCard,new LedgerBars(stats),6,9);
+            LedgerBars bars=new LedgerBars(stats);
+            LinearLayout.LayoutParams chartBox=new LinearLayout.LayoutParams(-1,dp(138));
+            chartBox.topMargin=dp(6);chartBox.bottomMargin=dp(9);totalCard.addView(bars,chartBox);
             totalCard.addView(caption("共 "+items.size()+" 筆 · 平均每筆 "+money(total/items.size())));
         }
         addWithMargin(col,totalCard,0,12);
