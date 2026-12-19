@@ -23,8 +23,11 @@ final class MemberTransport {
     static boolean allowed(String method,String path){
         switch(path){
             case "/api/account/native/challenge":return method.equals("POST");
+            case "/api/account/review/session":
             case "/api/account/native/session":return method.equals("POST")||method.equals("DELETE");
+            case "/api/account/review/profile":
             case "/api/account/profile":return method.equals("GET")||method.equals("PUT");
+            case "/api/account/review/deletion":
             case "/api/account/deletion":return method.equals("GET")||method.equals("POST")||method.equals("DELETE");
             case "/api/feedback":return method.equals("POST");
             default:return method.equals("GET")&&path.matches("/api/feedback/[A-Za-z0-9_-]{1,128}");

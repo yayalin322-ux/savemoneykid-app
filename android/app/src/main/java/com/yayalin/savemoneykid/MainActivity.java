@@ -66,7 +66,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * 省錢屁孩日記 Android 版 - 主畫面。
+ * 省錢屁孩 Android 版 - 主畫面。
  * 四個分頁：首頁、逛好康、記帳、設定。
  * 無廣告、無付費牆、無追蹤；資料只存在手機本機。
  */
@@ -103,7 +103,7 @@ public class MainActivity extends AppCompatActivity {
     private FrameLayout appHost;
     private LinearLayout appBody;
     private View lockCover,celebration;
-    private AlertDialog pinDialog;
+    private AlertDialog pinDialog,reviewDialog;
     private androidx.biometric.BiometricPrompt biometricPrompt;
     private Runnable deviceAuthorization;
     private Screen deviceAuthorizationOwner;
@@ -349,7 +349,7 @@ public class MainActivity extends AppCompatActivity {
         if(i<0||i>3) return;
         hideKeyboard(); stack.clear(); currentTab=i;
         if(widgetDeferredOnboarding&&i!=3&&!appPrefs().getBoolean("onboarded",false)){
-            widgetDeferredOnboarding=false;screen=new Screen(!LocalAgeGate.asked(this)?AGE:memberConfigured()?LOGIN:INTRO);
+            widgetDeferredOnboarding=false;screen=new Screen(!LocalAgeGate.asked(this)?AGE:(memberConfigured()||reviewConfigured())?LOGIN:INTRO);
         } else screen=new Screen(new String[]{HOME,DEALS,LEDGER,TOOLS}[i]);
         render();
     }
@@ -404,7 +404,7 @@ public class MainActivity extends AppCompatActivity {
             case SETTING: barTitle.setText(screen.area.label);panel=buildSetting();break;
             case FAQ: barTitle.setText("常見問題");panel=buildFaq();break;
             case FEEDBACK: barTitle.setText("問題回報");panel=buildFeedback();break;
-            case LOGIN: barTitle.setText("省錢屁孩日記");panel=buildLogin();break;
+            case LOGIN: barTitle.setText("省錢屁孩");panel=buildLogin();break;
             case MEMBER_PROFILE: barTitle.setText("基本資料");panel=buildMemberProfile();break;
             case MEMBER_DELETION: barTitle.setText("刪除帳號");panel=buildMemberDeletion();break;
             case AGE: panel=buildLocalAge();break;
@@ -417,7 +417,7 @@ public class MainActivity extends AppCompatActivity {
             case TOPIC: barTitle.setText(Catalog.TOPICS[screen.cat]);panel=screen.cat==Catalog.CALENDAR_TOPIC?buildOfferCalendar():buildTopic();break;
             case OFFER: barTitle.setText("優惠詳情");panel=buildOfferDetail();break;
             case TOUR:barTitle.setText("新手導覽");panel=buildTour();break;
-            case INTRO: case PREF: barTitle.setText(intro?"省錢屁孩日記":"首頁偏好");panel=buildPreference(intro);break;
+            case INTRO: case PREF: barTitle.setText(intro?"省錢屁孩":"首頁偏好");panel=buildPreference(intro);break;
             default: barTitle.setText("首頁");panel=buildHome();break;
         }
         content.addView(panel,new FrameLayout.LayoutParams(-1,-1));
@@ -1114,7 +1114,7 @@ public class MainActivity extends AppCompatActivity {
                 addWithMargin(card,action("常見問題",palette.card,()->open(new Screen(FAQ))),0,6);
                 LinearLayout about=row();ImageView pig=new ImageView(this);pig.setImageResource(R.drawable.smk_piggy_badge);
                 pig.setContentDescription("存錢小豬吉祥物");about.addView(pig,new LinearLayout.LayoutParams(dp(54),dp(54)));hspace(about,10);
-                LinearLayout words=vertical();words.addView(heading("省錢屁孩日記",18));words.addView(caption("找好康、追降價，也記下日常開銷。"));weight(about,words);
+                LinearLayout words=vertical();words.addView(heading("省錢屁孩",18));words.addView(caption("找好康、追降價，也記下日常開銷。"));weight(about,words);
                 divider(card);card.addView(about);addWithMargin(card,caption("購買按鈕可能開啟酷澎分潤連結。版本 "+BuildConfig.VERSION_NAME+"（"+BuildConfig.VERSION_CODE+"）"),6,5);break;
             default:break;
         }
@@ -1182,15 +1182,17 @@ public class MainActivity extends AppCompatActivity {
     }
     MemberRepository createMemberRepository(){return new MemberRepository(memberAudience(),MemberTransport::send,java.time.Instant::now);}
     GoogleAccountPicker createGooglePicker(){return new GoogleAccountPicker();}
+    boolean reviewConfigured(){return !BuildConfig.DEBUG&&!BuildConfig.SMK_ISOLATED;}
     private boolean memberConfigured(){return MemberRepository.clientId(memberAudience());}
-    private void startGuestGate(){screen=new Screen(memberConfigured()?LOGIN:INTRO);render();}
+    private void startGuestGate(){screen=new Screen((memberConfigured()||reviewConfigured())?LOGIN:INTRO);render();}
     private void beginGuestPreferences(){screen=new Screen(INTRO);render();}
     private View buildLogin(){
         ScrollView view=page();LinearLayout col=column(view);Screen owner=screen;
-        LinearLayout hero=hard(palette.peach,20);addWithMargin(hero,heading("省錢屁孩日記",27),0,8);
+        LinearLayout hero=hard(palette.peach,20);addWithMargin(hero,heading("省錢屁孩",27),0,8);
         addWithMargin(hero,caption("不登入也能記帳、使用購物車和看好康。Google 登入用來管理會員基本資料與刪除帳號。"),0,10);
         TextView sign=action(owner.memberBusy?"正在登入…":"使用 Google 登入",palette.yellow,()->beginGoogle(owner,false));sign.setEnabled(!owner.memberBusy);
-        addWithMargin(hero,sign,0,7);
+        if(memberConfigured())addWithMargin(hero,sign,0,7);
+        appendReviewerLogin(hero,owner);
         addWithMargin(hero,action("先不登入，直接開始",palette.card,()->{cancelGoogleAttempt();beginGuestPreferences();}),0,6);
         if(owner.memberNotice!=null)addWithMargin(hero,banner(owner.memberNotice),4,4);
         addWithMargin(col,hero,14,10);return view;
@@ -1203,18 +1205,69 @@ public class MainActivity extends AppCompatActivity {
                 TextView sign=action(owner.memberBusy?"正在登入…":"使用 Google 登入",palette.yellow,()->beginGoogle(owner,false));
                 sign.setEnabled(!owner.memberBusy);addWithMargin(card,sign,0,8);
             }else addWithMargin(card,banner("這個版本尚未設定 Android Google 登入。"),0,7);
+            appendReviewerLogin(card,owner);
             card.addView(caption("不登入也能記帳、看好康及使用購物車。"));
         }else{
             addWithMargin(card,heading(session.label,16),0,7);
-            addWithMargin(card,caption("只有你選填並儲存的會員基本資料會同步。記帳、購物車、推薦偏好和使用習慣不會傳到會員服務。"),0,9);
+            addWithMargin(card,caption(session.review?"這是獨立的審查空間。請使用範例資料，不會存入正式會員帳號。":"只有你選填並儲存的會員基本資料會同步。記帳、購物車、推薦偏好和使用習慣不會傳到會員服務。"),0,9);
             addWithMargin(card,action("基本資料",palette.card,()->open(new Screen(MEMBER_PROFILE))),0,6);
             addWithMargin(card,action("登出",palette.cream,()->{
-                cancelGoogleAttempt();MemberRepository.Session old=membership.signOut();googlePicker.clear(this);
+                cancelGoogleAttempt();MemberRepository.Session old=membership.signOut();if(old!=null&&!old.review)googlePicker.clear(this);
                 MEMBER_IO.execute(()->membership.revoke(old));owner.memberNotice="已登出這支手機。";redrawMember(owner);
             }),0,5);
         }
         if(owner.memberNotice!=null)addWithMargin(card,banner(owner.memberNotice),5,6);
         divider(card);addWithMargin(card,action("申請刪除帳號",palette.card,()->open(new Screen(MEMBER_DELETION))),0,5);
+    }
+    private void appendReviewerLogin(LinearLayout parent,Screen owner){
+        if(!reviewConfigured())return;
+        TextView button=action("審查用登入",palette.card,()->showReviewerLogin(owner,false));
+        button.setEnabled(!owner.memberBusy);addWithMargin(parent,button,0,7);
+    }
+    private void showReviewerLogin(Screen owner,boolean reauth){
+        if(!reviewConfigured()||reviewDialog!=null||owner!=screen||owner.memberBusy||memberAttempt!=null||LOCK_SESSION.locked(appLock.enabled()))return;
+        LinearLayout fields=vertical();fields.setPadding(dp(22),dp(4),dp(22),dp(18));
+        fields.addView(caption("僅供 Google Play 審查。請使用審查說明提供的帳號與密碼。"));
+        EditText username=reviewCredential("審查帳號",false),password=reviewCredential("審查密碼",true);
+        fields.addView(username);fields.addView(password);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(reauth?"重新驗證審查帳號":"審查用登入").setView(fields).create();
+        reviewDialog=dialog;
+        dialog.setOnDismissListener(d->{if(reviewDialog==dialog)reviewDialog=null;password.getText().clear();username.getText().clear();});
+        TextView submit=action("登入",palette.yellow,()->{
+            String account=username.getText().toString().trim();
+            if(account.isEmpty()){username.setError("請輸入審查帳號");return;}
+            if(password.getText().length()==0){password.setError("請輸入審查密碼");return;}
+            if(owner!=screen||owner.memberBusy||memberAttempt!=null||LOCK_SESSION.locked(appLock.enabled())){dialog.dismiss();return;}
+            MemberRepository.Attempt attempt;
+            try{attempt=membership.beginReview(reauth);}catch(Exception error){dialog.dismiss();owner.memberNotice=memberProblem(error);redrawMember(owner);return;}
+            String credential=password.getText().toString();dialog.dismiss();
+            owner.memberBusy=true;owner.memberNotice=null;memberAuthOwner=owner;memberAttempt=attempt;redrawMember(owner);
+            MEMBER_IO.execute(()->{
+                MemberRepository.Session verified=null;String issue=null;
+                try{verified=membership.finishReview(attempt,account,credential);}catch(Exception error){issue=reviewSignInProblem(error,reauth);membership.abandon(attempt);}
+                completeMemberAuth(owner,attempt,verified,issue,reauth);
+            });
+        });
+        addWithMargin(fields,submit,0,9);
+        addWithMargin(fields,action("取消",palette.card,dialog::dismiss),0,0);
+        if(dialog.getWindow()!=null)dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();
+    }
+    private EditText reviewCredential(String label,boolean secret){
+        EditText field=new EditText(this);field.setSingleLine(true);field.setHint(label);field.setContentDescription(label);
+        field.setInputType(android.text.InputType.TYPE_CLASS_TEXT|(secret?android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD:android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS));
+        field.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(secret?256:128)});
+        field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);field.setSaveEnabled(false);
+        field.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);return field;
+    }
+    private static String reviewSignInProblem(Exception error,boolean reauth){
+        MemberRepository.Failure failure=error instanceof MemberRepository.Failure?(MemberRepository.Failure)error:null;
+        if(failure!=null){
+            if(failure.status==401||failure.status==400||"invalid_review_credentials".equals(failure.code))
+                return reauth?"需要重新驗證審查帳號。請核對審查說明中的帳號與密碼。":"無法登入。請核對審查說明中的帳號與密碼。";
+            if(failure.status==429)return reauth?"需要重新驗證審查帳號。嘗試次數過多，請稍後再試。":"嘗試次數過多，請稍後再試。";
+        }
+        return reauth?"需要重新驗證審查帳號。請稍後再試。":"審查登入目前未完成，請稍後再試。";
     }
     private void cancelGoogleAttempt(){
         MemberRepository.Attempt pending=memberAttempt;Screen owner=memberAuthOwner;android.os.CancellationSignal signal=googleCancellation;
@@ -1256,14 +1309,16 @@ public class MainActivity extends AppCompatActivity {
     private void finishGoogle(Screen owner,MemberRepository.Attempt attempt,MemberRepository.Challenge challenge,String proof,boolean reauth){
         MemberRepository.Session verified=null;String issue=null;
         try{verified=membership.finish(attempt,challenge,proof);}catch(Exception error){issue=memberProblem(error);membership.abandon(attempt);}
-        MemberRepository.Session issued=verified;String problem=issue;
+        completeMemberAuth(owner,attempt,verified,issue,reauth);
+    }
+    private void completeMemberAuth(Screen owner,MemberRepository.Attempt attempt,MemberRepository.Session issued,String problem,boolean reauth){
         runOnUiThread(()->{
             if(!googleStill(owner,attempt)){
                 if(issued!=null&&membership.current()==issued){membership.signOut();MEMBER_IO.execute(()->membership.revoke(issued));}
                 return;
             }
             owner.memberBusy=false;memberAttempt=null;memberAuthOwner=null;googleCancellation=null;
-            owner.memberNotice=issued==null?problem:reauth?"已重新驗證同一個 Google 帳號。請再次確認才送出申請。":null;
+            owner.memberNotice=issued==null?problem:reauth?(issued.review?"已重新驗證審查帳號。請再次確認才送出申請。":"已重新驗證同一個 Google 帳號。請再次確認才送出申請。"):null;
             if(issued!=null&&LOGIN.equals(owner.kind)){beginGuestPreferences();return;}
             if(issued!=null&&(MEMBER_PROFILE.equals(owner.kind)||MEMBER_DELETION.equals(owner.kind))){
                 owner.memberLoaded=false;owner.memberBinding=null;
@@ -1299,6 +1354,7 @@ public class MainActivity extends AppCompatActivity {
         if(memberConfigured()){
             TextView button=action(route.memberBusy?"正在登入…":"使用 Google 登入",palette.yellow,()->beginGoogle(route,false));button.setEnabled(!route.memberBusy);addWithMargin(body,button,0,7);
         }else addWithMargin(body,banner("這個版本尚未設定 Android Google 登入。"),0,8);
+        appendReviewerLogin(body,route);
         return true;
     }
     private View buildMemberProfile(){
@@ -1395,7 +1451,7 @@ public class MainActivity extends AppCompatActivity {
     }
     private View buildMemberDeletion(){
         Screen owner=screen;ScrollView page=page();LinearLayout col=column(page);MemberRepository.Session session=membership.current();
-        addWithMargin(col,caption("申請後有 30 天可取消，以網站顯示的期限為準。若未取消，伺服器會依網站的刪除流程處理。這支手機上的帳本與載具不會因此移除。"),0,8);
+        addWithMargin(col,caption(session!=null&&session.review?"這個流程只會處理審查資料，不會刪除正式會員資料或手機上的帳本。取消期限如下方所示。":"申請後有 30 天可取消，以網站顯示的期限為準。若未取消，伺服器會依網站的刪除流程處理。這支手機上的帳本與載具不會因此移除。"),0,8);
         if(memberGate(col,owner,session)){
             addWithMargin(col,action("在網站管理刪除帳號",palette.card,this::openWebDeletion),0,7);
             return page;
@@ -1408,21 +1464,24 @@ public class MainActivity extends AppCompatActivity {
             MemberRepository.Pending pending=owner.deletion;
             String time=taipeiDate(pending.cancelBy.toEpochMilli(),"yyyy/MM/dd HH:mm")+"（台灣時間）";
             boolean cancellable=pending.canCancel(java.time.Instant.now());
-            addWithMargin(col,banner(cancellable?"已向網站提出申請。可在 "+time+" 前取消。":"可取消時間已過。實際刪除結果尚未確認，請以網站狀態為準。"),0,8);
+            addWithMargin(col,banner(cancellable?(session.review?"已提出審查資料刪除申請。可在 ":"已向網站提出申請。可在 ")+time+" 前取消。":session.review?"可取消時間已過。實際刪除結果尚未確認。":"可取消時間已過。實際刪除結果尚未確認，請以網站狀態為準。"),0,8);
             if(cancellable)addWithMargin(col,action("取消刪除申請",palette.card,()->new AlertDialog.Builder(this).setTitle("取消這筆刪除申請？")
-                .setMessage("會向網站取消 "+session.label+" 的目前申請。")
+                .setMessage(session.review?"只會取消目前的審查資料刪除申請。":"會向網站取消 "+session.label+" 的目前申請。")
                 .setNegativeButton("返回",null).setPositiveButton("確認取消申請",(d,w)->changeDeletion(owner,session,pending,false)).show()),0,7);
         }else if(owner.expiryObserved){
             addWithMargin(col,banner("查不到目前的刪除申請，這不代表帳號已經刪除。可以重新查詢。"),0,8);
         }else if(owner.memberNotice==null||owner.memberNotice.startsWith("已")||owner.memberNotice.startsWith("需要")){
             addWithMargin(col,action("申請刪除帳號",palette.peach,()->new AlertDialog.Builder(this).setTitle("確認申請刪除帳號？")
-                .setMessage("帳號："+session.label+"\n\n這會向網站申請刪除會員帳號及相關會員資料。你可以在網站顯示的期限前取消。")
+                .setMessage(session.review?"只會申請刪除目前的審查資料，與正式會員帳號無關。":"帳號："+session.label+"\n\n這會向網站申請刪除會員帳號及相關會員資料。你可以在網站顯示的期限前取消。")
                 .setNegativeButton("返回",null).setPositiveButton("確認送出申請",(d,w)->changeDeletion(owner,session,null,true)).show()),0,7);
         }
-        if(owner.memberNotice!=null&&owner.memberNotice.startsWith("需要"))
-            addWithMargin(col,action("重新驗證 Google 帳號",palette.yellow,()->beginGoogle(owner,true)),0,7);
+        if(owner.memberNotice!=null&&owner.memberNotice.startsWith("需要")){
+            TextView verify=action(session.review?"重新驗證審查帳號":"重新驗證 Google 帳號",palette.yellow,()->{
+                if(session.review)showReviewerLogin(owner,true);else beginGoogle(owner,true);
+            });verify.setEnabled(!owner.memberBusy);addWithMargin(col,verify,0,7);
+        }
         if(!owner.memberBusy&&owner.memberLoaded)addWithMargin(col,action("重新查詢",palette.card,()->loadMember(owner,session,true)),0,7);
-        addWithMargin(col,action("在網站管理刪除帳號",palette.card,this::openWebDeletion),0,7);
+        if(!session.review)addWithMargin(col,action("在網站管理刪除帳號",palette.card,this::openWebDeletion),0,7);
         return page;
     }
     private void openWebDeletion(){
@@ -1479,7 +1538,7 @@ public class MainActivity extends AppCompatActivity {
             MemberRepository.Pending receipt=null;String problem=null;boolean ok=false,changed=false;
             try{if(submit)receipt=membership.requestDeletion(session);else membership.cancel(session,pending);ok=true;}
             catch(MemberRepository.DeletionChanged mismatch){receipt=mismatch.latest;problem="這筆申請已變更，沒有取消。請確認新的網站狀態。";changed=true;}
-            catch(Exception e){problem=memberProblem(e);}
+            catch(Exception e){problem=session.review&&e instanceof MemberRepository.Failure&&"reauth_required".equals(((MemberRepository.Failure)e).code)?"需要重新驗證審查帳號。驗證不會自動送出申請。":memberProblem(e);}
             MemberRepository.Pending update=receipt;String issue=problem;boolean done=ok,replace=changed;
             runOnUiThread(()->{
                 if(owner.memberBinding!=session)return;
@@ -1580,7 +1639,7 @@ public class MainActivity extends AppCompatActivity {
         hideKeyboard();
         String date=draft.created;
         try{date=taipeiDate(java.time.Instant.parse(draft.created).toEpochMilli(),"yyyy/MM/dd HH:mm:ss")+"（台灣時間）";}catch(java.time.DateTimeException ignored){}
-        String contents="送往：省錢屁孩日記網站（savemoneykid.yayalin.com）\n"
+        String contents="送往：省錢屁孩網站（savemoneykid.yayalin.com）\n"
             +"分類："+FeedbackRepository.CATEGORIES[draft.category]+"\n"
             +"版本："+draft.version+" · Android\n"
             +"記錄時間："+date+"\n\n"+draft.content;
@@ -2187,7 +2246,7 @@ public class MainActivity extends AppCompatActivity {
     private void monthNow(){open(new Screen(MONTH));}
     private View buildHome(){
         ScrollView s=page();LinearLayout p=column(s);
-        addWithMargin(p,heading("省錢屁孩日記",29),0,3);
+        addWithMargin(p,heading("省錢屁孩",29),0,3);
         addWithMargin(p,caption("開 App 就能記一筆，再順手找好康。"),0,13);
         LinearLayout m=hard(palette.card,15);LinearLayout title=row();weight(title,heading("本月支出",17));TextView badge=caption("本機帳本");badge.setBackground(shape(palette.cream,palette.border,14));badge.setPadding(dp(8),dp(4),dp(8),dp(4));title.addView(badge);m.addView(title);
         String prefix=new SimpleDateFormat("yyyy-MM", Locale.US).format(Calendar.getInstance().getTime());
@@ -2427,7 +2486,7 @@ public class MainActivity extends AppCompatActivity {
         Runnable share=pendingReviewShare;
         if(share!=null){pendingReviewShare=null;pendingReviewFile=null;share.run();}
     }
-    @Override protected void onPause(){activityForeground=false;removeCelebration();if(appLock.enabled())hideAppBehindCover();super.onPause();}
+    @Override protected void onPause(){activityForeground=false;if(reviewDialog!=null)reviewDialog.dismiss();removeCelebration();if(appLock.enabled())hideAppBehindCover();super.onPause();}
     @Override protected void onDestroy(){
         clearPendingReviewShare();deviceAuthorization=null;cancelGoogleAttempt();if(membership!=null)membership.signOut();
         if(!isChangingConfigurations())LOCK_SESSION.reset();
@@ -2486,7 +2545,7 @@ public class MainActivity extends AppCompatActivity {
             }
         });
         androidx.biometric.BiometricPrompt.PromptInfo info=new androidx.biometric.BiometricPrompt.PromptInfo.Builder()
-            .setTitle("解鎖省錢屁孩日記").setAllowedAuthenticators(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG)
+            .setTitle("解鎖省錢屁孩").setAllowedAuthenticators(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG)
             .setNegativeButtonText("取消").build();
         try{biometricPrompt.authenticate(info);}catch(RuntimeException unsupported){biometricPrompt=null;toast("無法啟動生物辨識");}
     }
@@ -2525,11 +2584,11 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout card=hard(palette.card,18);
         ImageView badge=icon(R.drawable.smk_guide,palette.ink);badge.setPadding(dp(12),dp(12),dp(12),dp(12));badge.setBackground(shape(palette.cream,palette.border,26));
         LinearLayout.LayoutParams symbol=new LinearLayout.LayoutParams(dp(58),dp(58));symbol.gravity=Gravity.CENTER_HORIZONTAL;card.addView(badge,symbol);
-        TextView title=heading("省錢屁孩日記已鎖定",22);title.setGravity(Gravity.CENTER);addWithMargin(card,title,10,5);
+        TextView title=heading("省錢屁孩已鎖定",22);title.setGravity(Gravity.CENTER);addWithMargin(card,title,10,5);
         TextView hint=caption("解鎖後才會顯示這支手機上的資料。");hint.setGravity(Gravity.CENTER);addWithMargin(card,hint,0,11);
         if(appLock.biometric())addWithMargin(card,action("使用生物辨識解鎖",palette.yellow,this::unlockBiometric),0,6);
         if(appLock.pinEnabled())addWithMargin(card,action("輸入 App 密碼",palette.yellow,()->showPinDialog(false)),0,6);
-        addWithMargin(card,action("用裝置螢幕鎖解鎖",palette.card,()->authorizeDevice("解鎖省錢屁孩日記",this::unlockApp)),0,4);
+        addWithMargin(card,action("用裝置螢幕鎖解鎖",palette.card,()->authorizeDevice("解鎖省錢屁孩",this::unlockApp)),0,4);
         outer.addView(card,new LinearLayout.LayoutParams(-1,-2));
         lockCover=scroll;appHost.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
     }

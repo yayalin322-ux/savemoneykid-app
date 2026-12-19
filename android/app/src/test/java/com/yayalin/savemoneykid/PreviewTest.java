@@ -96,7 +96,7 @@ public class PreviewTest {
         clickUp(exactDesc(a,"返回"));
         click(a,"我已了解");assertNotNull(text(a,"先確認一下年齡"));snap(a,"local-age-gate");click(a,"先略過（隱藏限齡商品）");assertNotNull(text(a,"略過剩餘題目"));skip(a);
         MainActivity b=Robolectric.buildActivity(MainActivity.class).setup().get();
-        assertNull(text(b,"我已了解"));assertNotNull(text(b,"省錢屁孩日記"));
+        assertNull(text(b,"我已了解"));assertNotNull(text(b,"省錢屁孩"));
         b.showTab(3);assertNotNull(text(b,"設定"));assertNotNull(text(b,"個人"));assertNotNull(text(b,"資料與工具"));
         snap(b,"parity-settings-root");
         click(b,"幫助與關於");assertNotNull(containsText(b,"版本 " + BuildConfig.VERSION_NAME));
@@ -133,7 +133,7 @@ public class PreviewTest {
         android.app.Application application=org.robolectric.RuntimeEnvironment.getApplication();
         application.getSharedPreferences("local_app_lock_v1",0).edit().putBoolean("pin",true).commit();
         MainActivity a=app();
-        assertNotNull(text(a,"省錢屁孩日記已鎖定"));assertNotNull(text(a,"用裝置螢幕鎖解鎖"));
+        assertNotNull(text(a,"省錢屁孩已鎖定"));assertNotNull(text(a,"用裝置螢幕鎖解鎖"));
         assertTrue((a.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0);
         View privateShortcut=exactDesc(a,"購物車");assertNotNull(privateShortcut);assertFalse(privateShortcut.isShown());
         snap(a,"parity-app-lock");
@@ -264,6 +264,67 @@ public class PreviewTest {
         flushUiUntil(()->text(a,"取消刪除申請")!=null);snap(a,"parity-member-deletion");
         click(a,"取消刪除申請");org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();
         flushUiUntil(()->text(a,"已取消刪除申請。")!=null);assertEquals(1,a.deletionDeletes.get());
+    }
+    public static class ReviewPreviewActivity extends MainActivity {
+        final java.util.concurrent.atomic.AtomicInteger logins=new java.util.concurrent.atomic.AtomicInteger(),deletions=new java.util.concurrent.atomic.AtomicInteger();
+        private boolean pending;
+        @Override boolean reviewConfigured(){return true;}
+        @Override String memberAudience(){return MemberRepositoryTest.AUDIENCE;}
+        @Override MemberRepository createMemberRepository(){
+            return new MemberRepository(memberAudience(),(verb,path,body,bearer,key)->{
+                if(path.equals(MemberRepository.REVIEW_SESSION)){
+                    if("DELETE".equals(verb))return FeedbackRepositoryTest.fixture(204,"");
+                    int step=logins.incrementAndGet();
+                    if(step==1)assertNull(bearer);else assertEquals("review-token-1",bearer);
+                    return MemberRepositoryTest.reviewSession("ui-fixture","review-token-"+step,MemberRepositoryTest.NOW);
+                }
+                if(path.equals(MemberRepository.REVIEW_PROFILE)){
+                    assertEquals("review-token-1",bearer);
+                    return FeedbackRepositoryTest.fixture(200,"{\"version\":1,\"revision\":"+("PUT".equals(verb)?1:0)+",\"profile\":{\"gender\":null,\"birthDate\":null,\"occupation\":null}}");
+                }
+                if(path.equals(MemberRepository.REVIEW_DELETION)){
+                    if("POST".equals(verb)){
+                        if(deletions.incrementAndGet()==1)return FeedbackRepositoryTest.fixture(403,"{\"error\":\"reauth_required\"}");
+                        assertEquals("review-token-2",bearer);pending=true;
+                    }
+                    if("DELETE".equals(verb)){assertEquals("review-token-2",bearer);pending=false;}
+                    if(pending)return FeedbackRepositoryTest.fixture(200,"{\"version\":1,\"status\":\"pending\",\"requestId\":\"ui-request\",\"requestedAt\":\"2026-12-18T16:00:00Z\",\"scheduledFor\":\"2027-01-17T16:00:00Z\"}");
+                    return FeedbackRepositoryTest.fixture(200,"{\"version\":1,\"status\":\"none\"}");
+                }
+                throw new AssertionError("Review touched a non-review route: "+path);
+            },()->MemberRepositoryTest.NOW);
+        }
+    }
+    private static void submitReviewerDialog(android.app.AlertDialog dialog){
+        View root=dialog.getWindow().getDecorView();
+        EditText name=(EditText)find(root,v->v instanceof EditText&&"審查帳號".equals(v.getContentDescription()));
+        EditText pass=(EditText)find(root,v->v instanceof EditText&&"審查密碼".equals(v.getContentDescription()));
+        assertNotNull(name);assertNotNull(pass);assertFalse(pass.isSaveEnabled());assertEquals(View.IMPORTANT_FOR_AUTOFILL_NO,pass.getImportantForAutofill());
+        assertTrue((dialog.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0);
+        name.setText("fixture-review");pass.setText("fixture-not-real");
+        clickUp(find(root,v->v instanceof TextView&&"登入".contentEquals(((TextView)v).getText())));
+    }
+    @Test public void reviewLoginUsesIndependentAccountAndExercisesDeletion()throws Exception{
+        org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("preview_local",0).edit().putInt("legal_version",2).commit();
+        ReviewPreviewActivity a=Robolectric.buildActivity(ReviewPreviewActivity.class).setup().get();
+        click(a,"先略過（隱藏限齡商品）");assertNotNull(text(a,"使用 Google 登入"));assertNotNull(text(a,"省錢屁孩"));
+        snap(a,"reviewer-login-entry");click(a,"審查用登入");
+        android.app.AlertDialog dialog=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+        Bitmap proof=VisualRenderTest.render(dialog.getWindow().getDecorView(),700,750);VisualRenderTest.savePng(proof,"preview-reviewer-login-dialog.png");proof.recycle();
+        submitReviewerDialog(dialog);
+        flushUiUntil(()->text(a,"略過剩餘題目")!=null);skip(a);a.showTab(3);click(a,"帳號");
+        assertNotNull(text(a,"審查用帳號"));assertNotNull(containsText(a,"不會存入正式會員帳號"));
+        click(a,"基本資料");flushUiUntil(()->text(a,"儲存基本資料")!=null);click(a,"儲存基本資料");flushUiUntil(()->text(a,"基本資料已儲存。")!=null);
+        clickUp(exactDesc(a,"返回"));click(a,"申請刪除帳號");flushUiUntil(()->text(a,"重新查詢")!=null&&text(a,"申請刪除帳號")!=null);
+        assertNull(text(a,"在網站管理刪除帳號"));click(a,"申請刪除帳號");
+        org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();
+        flushUiUntil(()->text(a,"重新驗證審查帳號")!=null);assertEquals(1,a.deletions.get());assertNull(text(a,"重新驗證 Google 帳號"));
+        click(a,"重新驗證審查帳號");submitReviewerDialog(org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog());
+        flushUiUntil(()->text(a,"申請刪除帳號")!=null&&text(a,"重新查詢")!=null);assertEquals(2,a.logins.get());assertEquals(1,a.deletions.get());
+        click(a,"申請刪除帳號");org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();
+        flushUiUntil(()->text(a,"取消刪除申請")!=null);snap(a,"reviewer-delete-pending");
+        click(a,"取消刪除申請");org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();
+        flushUiUntil(()->text(a,"已取消刪除申請。")!=null);
     }
     public static class FeedbackPreviewActivity extends MainActivity {
         final java.util.concurrent.atomic.AtomicInteger calls=new java.util.concurrent.atomic.AtomicInteger();

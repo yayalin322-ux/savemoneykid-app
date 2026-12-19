@@ -17,6 +17,7 @@ import org.json.JSONObject;
 /** One ephemeral native session. Browser cookies and feedback receipts are never account credentials. */
 final class MemberRepository {
     static final String CHALLENGE="/api/account/native/challenge", EXCHANGE="/api/account/native/session";
+    static final String REVIEW_SESSION="/api/account/review/session", REVIEW_PROFILE="/api/account/review/profile", REVIEW_DELETION="/api/account/review/deletion";
     static final String PROFILE="/api/account/profile", DELETION="/api/account/deletion";
     static final ZoneId TAIPEI=ZoneId.of("Asia/Taipei");
     static final String[] OCCUPATIONS={"student","tech_engineering","manufacturing","finance_insurance","education_research","healthcare_care","public_safety","admin_hr","sales_marketing","retail_services","food_hospitality","design_media","construction","logistics_transport","agriculture","freelance","self_employed","household_care","job_seeking","retired","other"};
@@ -37,9 +38,10 @@ final class MemberRepository {
         private final String token;
         final String subject,label;
         final Instant expiry;
+        final boolean review;
         private final long generation;
-        Session(String token,String subject,String label,Instant expiry,long generation){
-            this.token=token;this.subject=subject;this.label=label;this.expiry=expiry;this.generation=generation;
+        Session(String token,String subject,String label,Instant expiry,long generation,boolean review){
+            this.token=token;this.subject=subject;this.label=label;this.expiry=expiry;this.generation=generation;this.review=review;
         }
     }
     static final class Challenge {
@@ -50,9 +52,10 @@ final class MemberRepository {
     static final class Attempt {
         final long epoch;
         final Session previous;
+        final boolean review;
         private Challenge challenge;
         private boolean used;
-        Attempt(long epoch,Session previous){this.epoch=epoch;this.previous=previous;}
+        Attempt(long epoch,Session previous,boolean review){this.epoch=epoch;this.previous=previous;this.review=review;}
     }
     static final class Fields {
         final String gender,birthDate,occupation;
@@ -118,17 +121,22 @@ final class MemberRepository {
     }
     synchronized Attempt begin(boolean reauth)throws Failure{
         if(!clientId(audience))throw new Failure("not_configured",0);
+        return beginAttempt(reauth,false);
+    }
+    synchronized Attempt beginReview(boolean reauth)throws Failure{return beginAttempt(reauth,true);}
+    private Attempt beginAttempt(boolean reauth,boolean review)throws Failure{
         Session prior=current();
-        if(reauth&&prior==null)throw new Failure("session_required",401);
+        if(reauth&&(prior==null||prior.review!=review))throw new Failure("session_required",401);
+        if(!reauth&&prior!=null)throw new Failure("session_changed",0);
         if(authentication!=null)throw new Failure("busy",0);
-        authentication=new Attempt(++epoch,reauth?prior:null);return authentication;
+        authentication=new Attempt(++epoch,reauth?prior:null,review);return authentication;
     }
     synchronized void abandon(Attempt expected){if(authentication==expected){authentication=null;epoch++;}}
     private synchronized void check(Attempt expected)throws Failure{
         if(authentication!=expected||epoch!=expected.epoch||expected.previous!=null&&expected.previous!=current())throw new Failure("session_changed",0);
     }
     Challenge challenge(Attempt attempt)throws Exception{
-        check(attempt);Session prior=attempt.previous;
+        check(attempt);if(attempt.review)throw new Failure("invalid_proof",0);Session prior=attempt.previous;
         MemberTransport.Response result=call("POST",CHALLENGE,new JSONObject().put("purpose",prior==null?"sign_in":"reauth"),prior);
         if(result.status!=200){invalidateOnUnauthorized(prior,result.status);throw failure(result);}
         JSONObject json=result.json();Instant now=clock.get(),end=utc(json.getString("expiresAt"));
@@ -140,7 +148,7 @@ final class MemberRepository {
     }
     Session finish(Attempt attempt,Challenge challenge,String idToken)throws Exception{
         synchronized(this){
-            check(attempt);if(attempt.used||attempt.challenge!=challenge)throw new Failure("invalid_proof",0);attempt.used=true;
+            check(attempt);if(attempt.review||attempt.used||attempt.challenge!=challenge)throw new Failure("invalid_proof",0);attempt.used=true;
         }
         Instant now=clock.get();Session prior=attempt.previous;
         if(!challenge.expiry.isAfter(now))throw new Failure("expired_challenge",0);
@@ -153,25 +161,50 @@ final class MemberRepository {
         if(wire.getInt("version")!=1||!"Bearer".equals(wire.getString("tokenType"))||!MemberTransport.safeBearer(token)||!expires.isAfter(now)||expires.isAfter(now.plusSeconds(930)))throw new Failure("invalid_response",0);
         Session issued;
         try{
-            synchronized(this){check(attempt);issued=new Session(token,proof.subject,proof.label,expires,++generation);session=issued;authentication=null;}
-        }catch(Failure gone){revokeToken(token);throw gone;}
+            synchronized(this){check(attempt);issued=new Session(token,proof.subject,proof.label,expires,++generation,false);session=issued;authentication=null;}
+        }catch(Failure gone){revokeToken(token,false);throw gone;}
+        return issued;
+    }
+    Session finishReview(Attempt attempt,String username,String password)throws Exception{
+        synchronized(this){
+            check(attempt);if(!attempt.review||attempt.used)throw new Failure("invalid_review_credentials",0);attempt.used=true;
+        }
+        if(username==null||!username.matches("[A-Za-z0-9_.@+\\-]{1,128}")||password==null||password.isEmpty()||password.length()>256||password.codePoints().anyMatch(Character::isISOControl))
+            throw new Failure("invalid_review_credentials",0);
+        Session prior=attempt.previous;
+        JSONObject payload=new JSONObject().put("version",1).put("username",username).put("password",password);
+        MemberTransport.Response response=call("POST",REVIEW_SESSION,payload,prior);
+        if(response.status!=200)throw failure(response);
+        JSONObject wire=response.json();String token=wire.getString("accessToken"), subject=wire.getString("subject");
+        Instant expires=utc(wire.getString("expiresAt")),now=clock.get();
+        if(wire.getInt("version")!=1||!"Bearer".equals(wire.getString("tokenType"))||!MemberTransport.safeBearer(token)
+            ||!subject.matches("[A-Za-z0-9_-]{1,128}")||!expires.isAfter(now)||expires.isAfter(now.plusSeconds(930)))throw new Failure("invalid_response",0);
+        String identity="review:"+subject;
+        Session issued;
+        try{
+            synchronized(this){
+                check(attempt);
+                if(prior!=null&&!prior.subject.equals(identity))throw new Failure("review_identity_changed",409);
+                issued=new Session(token,identity,"審查用帳號",expires,++generation,true);session=issued;authentication=null;
+            }
+        }catch(Failure gone){revokeToken(token,true);throw gone;}
         return issued;
     }
     synchronized Session signOut(){Session old=session;session=null;authentication=null;epoch++;return old;}
-    void revoke(Session old){if(old!=null)revokeToken(old.token);}
-    private void revokeToken(String token){try{api.execute("DELETE",EXCHANGE,null,token,null);}catch(Exception ignored){}}
+    void revoke(Session old){if(old!=null)revokeToken(old.token,old.review);}
+    private void revokeToken(String token,boolean review){try{api.execute("DELETE",review?REVIEW_SESSION:EXCHANGE,null,token,null);}catch(Exception ignored){}}
     private synchronized void require(Session expected)throws Failure{if(expected==null||expected!=current())throw new Failure("session_changed",0);}
     private synchronized void invalidateOnUnauthorized(Session expected,int status){if(status==401&&expected!=null&&session==expected)signOut();}
     private MemberTransport.Response bound(String verb,String path,JSONObject body,Session expected)throws Exception{
         require(expected);MemberTransport.Response reply=call(verb,path,body,expected);require(expected);
         if(reply.status==401){invalidateOnUnauthorized(expected,401);throw failure(reply);}return reply;
     }
-    Profile profile(Session expected)throws Exception{return parseProfile(success(bound("GET",PROFILE,null,expected)),clock.get());}
+    Profile profile(Session expected)throws Exception{return parseProfile(success(bound("GET",expected.review?REVIEW_PROFILE:PROFILE,null,expected)),clock.get());}
     Profile save(Session expected,long revision,Fields fields,boolean clearLegacy)throws Exception{
         if(revision<0||revision>=Long.MAX_VALUE||clearLegacy&&fields.occupation!=null)throw new Failure("invalid_request",0);
         fields.validate(clock.get());JSONObject payload=new JSONObject().put("version",1).put("revision",revision).put("profile",fields.json());
         if(clearLegacy)payload.put("clearLegacyOccupation",true);
-        MemberTransport.Response result=bound("PUT",PROFILE,payload,expected);
+        MemberTransport.Response result=bound("PUT",expected.review?REVIEW_PROFILE:PROFILE,payload,expected);
         if(result.status==409){
             JSONObject conflict=result.json();if(!"revision_conflict".equals(conflict.optString("error")))throw new Failure("invalid_response",409);
             Profile latest=parseProfile(conflict.getJSONObject("latest"),clock.get());if(latest.revision<=revision)throw new Failure("invalid_response",409);
@@ -180,14 +213,14 @@ final class MemberRepository {
         Profile updated=parseProfile(success(result),clock.get());if(updated.revision!=revision+1)throw new Failure("invalid_response",0);
         return updated;
     }
-    Pending deletion(Session expected)throws Exception{return parseDeletion(success(bound("GET",DELETION,null,expected)),expected);}
+    Pending deletion(Session expected)throws Exception{return parseDeletion(success(bound("GET",expected.review?REVIEW_DELETION:DELETION,null,expected)),expected);}
     Pending requestDeletion(Session expected)throws Exception{
-        Pending pending=parseDeletion(success(bound("POST",DELETION,new JSONObject().put("confirm",true),expected)),expected);
+        Pending pending=parseDeletion(success(bound("POST",expected.review?REVIEW_DELETION:DELETION,new JSONObject().put("confirm",true),expected)),expected);
         if(pending==null)throw new Failure("invalid_response",0);return pending;
     }
     void cancel(Session expected,Pending pending)throws Exception{
         if(pending==null||pending.session!=expected||!pending.canCancel(clock.get()))throw new Failure("stale_deletion",0);
-        MemberTransport.Response reply=bound("DELETE",DELETION,new JSONObject().put("requestId",pending.id),expected);
+        MemberTransport.Response reply=bound("DELETE",expected.review?REVIEW_DELETION:DELETION,new JSONObject().put("requestId",pending.id),expected);
         if(reply.status==409){
             JSONObject envelope=reply.json();if(!"deletion_request_changed".equals(envelope.optString("error"))||envelope.optJSONObject("latest")==null)throw new Failure("invalid_response",409);
             throw new DeletionChanged(parseDeletion(envelope.getJSONObject("latest"),expected));

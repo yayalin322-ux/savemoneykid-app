@@ -35,7 +35,7 @@ final class ReviewStory {
     static List<Page> build(LedgerStats.Period period,int offset,LocalDate today,List<Expense> ledger, List<Viewed> viewed,int distinct,long opens,int events,String eventTitle,long cartSavings){
         LedgerStats current=new LedgerStats(period,offset,today,ledger), prior=new LedgerStats(period,offset-1,today,ledger);
         List<Page> story=new ArrayList<>();
-        add(story,"省錢屁孩日記",name(period),current.label(),YELLOW);
+        add(story,"省錢屁孩",name(period),current.label(),YELLOW);
         if(distinct>0)add(story,"你的足跡","逛了 "+distinct+" 件商品","共點開 "+opens+" 次",CREAM);
         for(Viewed item:viewed)add(story,"最常逛的商品",item.title,"這陣子點開看了 "+item.count+" 次",CREAM);
         if(events>0)add(story,"你的足跡","關注了 "+events+" 個優惠檔期",eventTitle.isEmpty()?"好康日曆同步自本站":"最近看："+eventTitle,CREAM);
@@ -73,7 +73,7 @@ final class ReviewStory {
             int category=java.util.Arrays.asList(ExpenseCategories.categories()).indexOf(top.get(0).name);
             if(category>=0)add(story,"省錢小提醒",top.get(0).name,TIPS[category],YELLOW);
         }
-        add(story,"省錢屁孩日記","繼續記，"+(period==LedgerStats.Period.WEEK?"下週":period==LedgerStats.Period.YEAR?"明年":"下個月")+"再看","每一筆都只存在你的手機裡",YELLOW);
+        add(story,"省錢屁孩","繼續記，"+(period==LedgerStats.Period.WEEK?"下週":period==LedgerStats.Period.YEAR?"明年":"下個月")+"再看","每一筆都只存在你的手機裡",YELLOW);
         return java.util.Collections.unmodifiableList(story);
     }
     private static void add(List<Page> story,String label,String headline,String sub,int fill){story.add(new Page(label,headline,sub,fill,java.util.Collections.emptyList(),null));}

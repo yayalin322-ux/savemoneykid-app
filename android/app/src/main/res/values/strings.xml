@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">省錢屁孩日記</string>
-    <string name="isolated_app_name">省錢屁孩日記 獨立測試</string>
+    <string name="app_name">省錢屁孩</string>
+    <string name="isolated_app_name">省錢屁孩 獨立測試</string>
 </resources>

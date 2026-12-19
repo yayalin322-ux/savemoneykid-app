@@ -7,7 +7,7 @@ final class Legal {
     static final String TERMS_URL="https://savemoneykid.yayalin.com/app/terms";
     static final String[][] PRIVACY={
         {"營運資訊",
-            "本政策適用於「省錢屁孩日記」App，以及 App 使用的會員與客服服務。不同平台或版本提供的功能可能不同。\n營運者： yaya lin\n隱私聯絡信箱： hello@savemoneykid.yayalin.com\n生效日： 2026 年 12 月 19 日（台灣時間）"},
+            "本政策適用於「省錢屁孩」App，以及 App 使用的會員與客服服務。不同平台或版本提供的功能可能不同。\n營運者： yaya lin\n隱私聯絡信箱： hello@savemoneykid.yayalin.com\n生效日： 2026 年 12 月 19 日（台灣時間）"},
         {"1. 留在裝置上的資料與年齡設定",
             "記帳明細、預算、發票紀錄、收據照片和購物清單保存在你的裝置上，不會因為登入會員而自動上傳或同步到網站。移除 App 或清除 App 資料前，請先確認已保留需要的紀錄。" + "\n\n" +
             "有提供首次開啟年齡確認的版本，會在裝置上使用你輸入的生日判斷年齡狀態，不會把這個生日傳到伺服器。你可以略過，仍可使用記帳等基本功能；被標記為限齡的商品或優惠會依裝置上的年齡設定顯示或隱藏。下節會員資料中的選填生日是另一項功能。"},

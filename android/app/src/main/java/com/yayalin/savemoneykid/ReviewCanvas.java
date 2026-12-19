@@ -45,7 +45,7 @@ final class ReviewCanvas {
             top+=20;
         }
         put(canvas,subtitle,24,top+3);
-        put(canvas,layout("省錢屁孩日記 · 金額只存在你的手機",12,muted,false,1,255),24,600);
+        put(canvas,layout("省錢屁孩 · 金額只存在你的手機",12,muted,false,1,255),24,600);
         canvas.restoreToCount(save);
     }
     private StaticLayout layout(String value,float size,int color,boolean bold,int maxLines,int alpha){
