@@ -1,0 +1,7 @@
+# Google sign-in in the Android Play release
+
+The formal Android package `com.savemoneykid` uses the production Google Web OAuth client configured by `smkWebClientId` as its Credential Manager server audience. The value is a public client identifier, not a client secret. The app uses a server-issued nonce and performs the existing native challenge/session exchange; the backend must verify the token before starting a session.
+
+The separate Android OAuth client binds this package to the installed APK's Play app-signing certificate SHA-1. It is not the Web audience. Do not substitute the AAB upload certificate, the emulator debug signing certificate, or the internal-app-sharing certificate. The backend must separately authorize the verified Android party without broadening its Web or iOS checks.
+
+Official release packaging fails if the Web client ID is missing. Debug and intentionally isolated previews still skip native account sign-in. Bundle validation and local tests do not prove live sign-in. After the owner signs and Play accepts the AAB into the draft, use Play's signed universal APK on a Google Play-enabled test device or emulator with a dedicated QA identity. Confirm the nonce and verified audience/authorized-party pair, account profile read/save/clear, sign-out, and deletion request/cancel. Never paste a raw ID token, real user data, or a client secret into logs, source control, or support.

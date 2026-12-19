@@ -21,8 +21,8 @@ android {
         buildConfigField 'boolean', 'SMK_ISOLATED', isolated.toString()
         minSdk 26
         targetSdk 36
-        versionCode 11
-        versionName isolated ? '0.4.3-test' : '0.4.3'
+        versionCode 12
+        versionName isolated ? '0.4.4-test' : '0.4.4'
     }
 
     testOptions {
@@ -35,6 +35,21 @@ android {
                 it.systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
             }
         }
+    }
+}
+
+
+// Guard the official package, while leaving debug and intentionally isolated previews usable.
+if (providers.gradleProperty("smkIsolated").orNull != "true") {
+    def verifyFormalPlayGoogleSignIn = tasks.register("verifyFormalPlayGoogleSignIn") {
+        doLast {
+            if (providers.gradleProperty("smkWebClientId").getOrElse("").trim().isEmpty()) {
+                throw new GradleException("Formal Android release requires the verified production smkWebClientId (Google Web OAuth audience).")
+            }
+        }
+    }
+    tasks.configureEach {
+        if (name == "preReleaseBuild") dependsOn(verifyFormalPlayGoogleSignIn)
     }
 }
 
