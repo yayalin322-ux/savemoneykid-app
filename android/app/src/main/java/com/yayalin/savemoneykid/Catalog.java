@@ -18,6 +18,7 @@ final class Catalog {
         final boolean newItem, limited;
         final String imageUrl, link, checkedAt;
         String pageSlug;
+        boolean restricted;
         int homeAverage, homeHighest;
         boolean homeHistoryLow,homeNew,homeTimeLimited;
         Product(String id, String name, int cat, String keywords, int icon, int price, int avg, boolean fresh, boolean limited, int... hist) {
@@ -25,6 +26,7 @@ final class Catalog {
         }
         Product(String id, String name, String cat, String keywords, int icon, int price, int avg, boolean fresh, boolean limited, int low30, String imageUrl, String link, String checkedAt, int... hist) {
             this.id=id; this.name=name; this.category=cat; this.keywords=keywords; this.icon=icon;
+            this.restricted=LocalAgeGate.restrictedText(name,cat,keywords);
             this.price=price; this.average=Math.max(avg,price); this.history=hist; this.newItem=fresh; this.limited=limited;
             this.homeAverage=avg; this.homeHighest=Arrays.stream(hist).max().orElse(price);
             this.homeHistoryLow=limited; this.homeNew=fresh; this.homeTimeLimited=limited;
@@ -134,6 +136,7 @@ final class Catalog {
                 product.homeNew=o.optInt("historyCount",99)<=2;
                 product.homeTimeLimited=o.optDouble("discountFrom30dHighPercent",0)>=15d;
                 product.pageSlug = o.isNull("slug") ? null : o.optString("slug").trim();
+                product.restricted |= LocalAgeGate.restricted(o) || LocalAgeGate.restrictedText(product.pageSlug,o.optString("seoTitle"),o.optString("seoDescription"));
                 out.add(product);
             }
             if(out.isEmpty())return -1;

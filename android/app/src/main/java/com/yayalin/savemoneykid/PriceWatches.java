@@ -102,6 +102,7 @@ public final class PriceWatches {
         // A private, immutable broadcast; a new pending change for the same item replaces the old one.
         Intent intent=new Intent(context,QuietReceiver.class)
             .setData(new android.net.Uri.Builder().scheme("smk").authority("local-price-notice").appendPath(key).build())
+            .putExtra("agePolicyChecked",true).putExtra("ageRestricted",p.restricted)
             .putExtra("key",key).putExtra("title",title).putExtra("line",line);
         PendingIntent pending=PendingIntent.getBroadcast(context,0,intent,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
         // Do not request the exact-alarm permission. Android may dispatch later under battery restrictions.
@@ -110,8 +111,15 @@ public final class PriceWatches {
     public static final class QuietReceiver extends BroadcastReceiver {
         @Override public void onReceive(Context context,Intent intent){
             String key=intent.getStringExtra("key"),title=intent.getStringExtra("title"),line=intent.getStringExtra("line");
-            if(key!=null&&title!=null&&line!=null&&new PriceWatches(context).enabled())post(context,key,title,line);
+            boolean safe=intent.getBooleanExtra("agePolicyChecked",false)&&!intent.getBooleanExtra("ageRestricted",true);
+            if(key!=null&&title!=null&&line!=null&&(safe||LocalAgeGate.allowsRestricted(context))&&new PriceWatches(context).enabled())post(context,key,title,line);
         }
+    }
+    void clearVisibleNotices(){
+        NotificationManager manager=context.getSystemService(NotificationManager.class);
+        if(manager==null)return;
+        for(android.service.notification.StatusBarNotification n:manager.getActiveNotifications())
+            if(n.getTag()!=null&&n.getTag().startsWith(CHANNEL+":"))manager.cancel(n.getTag(),n.getId());
     }
     private static void post(Context context,String key,String title,String line){
         NotificationManager manager=context.getSystemService(NotificationManager.class);

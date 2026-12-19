@@ -11,6 +11,7 @@ struct SettingsView: View {
     @EnvironmentObject private var auth: AuthManager
     @EnvironmentObject private var appLock: AppLockController
     @State private var showAppPasscodeSetup = false
+    @State private var showLocalAge = false
 
     var body: some View {
         ScrollView {
@@ -18,7 +19,9 @@ struct SettingsView: View {
                 switch area {
                 case .account: accountCard
                 case .appearance: appearanceCard
-                case .privacy: appLockCard
+                case .privacy:
+                    appLockCard
+                    Button("年齡設定") { showLocalAge = true }.buttonStyle(HardButtonStyle(fill: SMKColor.card))
                 case .ledger:
                     expenseCard
                     budgetCard
@@ -36,6 +39,7 @@ struct SettingsView: View {
             }
             .padding(16).padding(.bottom, 16)
         }
+        .sheet(isPresented: $showLocalAge) { LocalCatalogAgeView { showLocalAge = false } }
         .foregroundStyle(SMKColor.ink)
         .background(SMKColor.paper.ignoresSafeArea())
     }

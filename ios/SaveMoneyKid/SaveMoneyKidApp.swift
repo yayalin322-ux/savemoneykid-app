@@ -17,6 +17,7 @@ struct SaveMoneyKidApp: App {
     @StateObject private var appLock = AppLockController()
     @State private var memberNative = MemberNativeCoordinator.production(auth: AuthManager.shared)
     @State private var showCarrierDuringOnboarding = false
+    @State private var agePromptDone = LocalCatalogAge.choice() != nil
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("smk.dropNotifAsked") private var dropNotifAsked = false
     @AppStorage("smk.tourDone") private var tourDone = false
@@ -37,6 +38,8 @@ struct SaveMoneyKidApp: App {
                     AppLockScreen()
                 } else if !legalAccepted {
                     LegalGateView { legalAccepted = true }
+                } else if !agePromptDone && !onboardingDone {
+                    LocalCatalogAgeView { agePromptDone = true }
                 } else if !loginGateDone && auth.profile == nil {
                     LoginGateView { loginGateDone = true }
                 } else if onboardingDone {
@@ -89,6 +92,7 @@ struct SaveMoneyKidApp: App {
             .environment(\.memberScreenAccess, memberNative?.screenAccess)
             .environmentObject(appLock)
             .task {
+                if LocalCatalogAge.choice() == nil { priceAlerts.clearPendingProductNotices() }
                 await store.loadIfNeeded()
                 await catalog.loadIfNeeded()
                 await events.loadIfNeeded()
@@ -145,5 +149,53 @@ final class DeepLinkRouter: ObservableObject {
 
     func consume() {
         pendingDestination = nil
+    }
+}
+
+struct LocalCatalogAgeView: View {
+    @EnvironmentObject private var catalog: CatalogStore
+    @EnvironmentObject private var events: EventStore
+    @EnvironmentObject private var priceAlerts: PriceAlertStore
+    @State private var choosing = false
+    @State private var date = Date()
+    @State private var error: String?
+    let onDone: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("先確認一下年齡").font(SMKFont.body(26, weight: .bold))
+                Text("生日只用來判斷這支手機是否顯示限齡商品，不會儲存生日或上傳。略過也能正常記帳和逛一般好康。")
+                    .font(SMKFont.body(15))
+                if choosing {
+                    DatePicker("出生日期", selection: $date, in: (LocalCatalogAge.calendar.date(byAdding: .year, value: -120, to: Date()) ?? .distantPast)...Date(), displayedComponents: .date)
+                        .environment(\.calendar, LocalCatalogAge.calendar)
+                        .environment(\.timeZone, LocalCatalogAge.calendar.timeZone)
+                    Button("確認") { save(date) }.buttonStyle(HardButtonStyle(fill: SMKColor.card))
+                } else {
+                    Button("選擇出生日期") { choosing = true }.buttonStyle(HardButtonStyle(fill: SMKColor.card))
+                }
+                Button("先略過（隱藏限齡商品）") { save(nil) }.buttonStyle(HardButtonStyle(fill: SMKColor.card))
+                if let error { Text(error).font(SMKFont.caption()) }
+            }
+            .padding(20)
+        }
+        .foregroundStyle(SMKColor.ink)
+        .background(SMKColor.paper.ignoresSafeArea())
+    }
+    private func save(_ date: Date?) {
+        do {
+            let allowed = try LocalCatalogAge.save(date)
+            catalog.setAgeVisibility(allowed)
+            events.setAgeVisibility(allowed)
+            if !allowed { priceAlerts.clearPendingProductNotices() }
+            onDone()
+        } catch {
+            catalog.setAgeVisibility(false)
+            events.setAgeVisibility(false)
+            priceAlerts.clearPendingProductNotices()
+            error = "無法儲存年齡設定，已先隱藏限齡商品。"
+            if date == nil && LocalCatalogAge.choice() != true { onDone() }
+        }
     }
 }

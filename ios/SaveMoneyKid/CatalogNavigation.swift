@@ -4,10 +4,18 @@ import Foundation
 enum CatalogRoute: Hashable { case search, cart }
 
 private struct CatalogDestinations: ViewModifier {
+    @EnvironmentObject private var catalog: CatalogStore
+    @EnvironmentObject private var events: EventStore
     func body(content: Content) -> some View {
         content
-            .navigationDestination(for: Product.self) { ProductDetailView(product: $0) }
-            .navigationDestination(for: SiteEvent.self) { SiteEventDetailView(event: $0) }
+            .navigationDestination(for: Product.self) { requested in
+                if let product = catalog.product(id: requested.id) { ProductDetailView(product: product) }
+                else { ContentUnavailableView("目前無法顯示這項商品", systemImage: "bag") }
+            }
+            .navigationDestination(for: SiteEvent.self) { requested in
+                if let event = events.events.first(where: { $0.id == requested.id }) { SiteEventDetailView(event: event) }
+                else { ContentUnavailableView("目前無法顯示這項好康", systemImage: "calendar") }
+            }
             .navigationDestination(for: CatalogRoute.self) { route in
                 switch route {
                 case .search: CatalogSearchView()
@@ -53,7 +61,10 @@ private struct CatalogSearchView: View {
     @AppStorage("smk.searchHistory.v1") private var historyData = Data()
     @State private var didFocus = false
     private let suggestions = ["保溫", "居家生活", "粉餅", "服飾"]
-    private var recent: [String] { (try? JSONDecoder().decode([String].self, from: historyData)) ?? [] }
+    private var recent: [String] {
+        let all = (try? JSONDecoder().decode([String].self, from: historyData)) ?? []
+        return catalog.allowsRestricted ? all : all.filter { !LocalCatalogAge.restricted($0) }
+    }
     private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var matches: [Product] {
         guard !term.isEmpty else { return [] }

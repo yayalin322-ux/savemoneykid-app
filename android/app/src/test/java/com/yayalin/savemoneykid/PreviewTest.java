@@ -9,6 +9,7 @@ import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import org.json.JSONObject;
 import static org.junit.Assert.*;
 import static org.robolectric.Shadows.shadowOf;
 import org.junit.Test;
@@ -24,7 +25,7 @@ import java.util.*;
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class PreviewTest {
     @org.junit.Before public void testCatalog(){Catalog.useDemo();}
-    static MainActivity app(){org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("preview_local",0).edit().putInt("legal_version",2).commit();return Robolectric.buildActivity(MainActivity.class).setup().get();}
+    static MainActivity app(){org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("preview_local",0).edit().putInt("legal_version",2).commit();LocalAgeGate.save(org.robolectric.RuntimeEnvironment.getApplication(),null);return Robolectric.buildActivity(MainActivity.class).setup().get();}
     interface Match{boolean test(View v);}
     static View find(View root,Match m){if(m.test(root))return root;if(root instanceof ViewGroup){ViewGroup g=(ViewGroup)root; for(int i=0;i<g.getChildCount();i++){View t=find(g.getChildAt(i),m);if(t!=null)return t;}}return null;}
     static View root(MainActivity a){return a.getWindow().getDecorView();}
@@ -87,7 +88,7 @@ public class PreviewTest {
         clickUp(exactDesc(a,"返回"));assertNotNull(text(a,"我已了解"));
         click(a,"隱私權政策");assertNotNull(text(a,"只存在手機的資料"));assertNotNull(text(a,"選擇用 Google 登入"));assertNotNull(text(a,"你主動送出的問題回報"));assertNotNull(text(a,"刪除會員帳號"));snap(a,"legal-privacy");
         clickUp(exactDesc(a,"返回"));
-        click(a,"我已了解");assertNotNull(text(a,"略過剩餘題目"));skip(a);
+        click(a,"我已了解");assertNotNull(text(a,"先確認一下年齡"));snap(a,"local-age-gate");click(a,"先略過（隱藏限齡商品）");assertNotNull(text(a,"略過剩餘題目"));skip(a);
         MainActivity b=Robolectric.buildActivity(MainActivity.class).setup().get();
         assertNull(text(b,"我已了解"));assertNotNull(text(b,"省錢屁孩日記"));
         b.showTab(3);assertNotNull(text(b,"設定"));assertNotNull(text(b,"個人"));assertNotNull(text(b,"資料與工具"));
@@ -96,6 +97,21 @@ public class PreviewTest {
         assertNull(containsText(b,"版本 0.3.4"));clickUp(exactDesc(b,"返回"));
         click(b,"資料");snap(b,"settings-legal");
         click(b,"隱私權政策");assertNotNull(text(b,"選填會員基本資料"));
+    }
+    @Test public void ageSafeModeFiltersLiveListingsAndOldCartWithoutLosingNormalItems()throws Exception{
+        JSONObject restricted=new JSONObject().put("id",301).put("displayName","保 險 套 12 入").put("category","日用品").put("currentPrice",199);
+        JSONObject allowed=new JSONObject().put("id",302).put("displayName","春日保溫杯").put("category","日用品").put("currentPrice",299);
+        try{
+            assertEquals(2,Catalog.useRemote(new JSONObject().put("products",new org.json.JSONArray().put(restricted).put(allowed)).toString()));
+            MainActivity a=app();skip(a);
+            a.getSharedPreferences("preview_local",0).edit().putString("cart","{\"cp301\":1,\"cp302\":1}").commit();
+            MainActivity b=Robolectric.buildActivity(MainActivity.class).setup().get();b.showTab(1);
+            assertNull(containsText(b,"保 險 套"));assertNotNull(containsText(b,"春日保溫杯"));
+            clickUp(exactDesc(b,"購物車，1 件"));assertNull(containsText(b,"保 險 套"));assertNotNull(containsText(b,"春日保溫杯"));
+            LocalAgeGate.save(b,LocalAgeGate.today().minusYears(18));b.showTab(1);assertNotNull(containsText(b,"保 險 套"));
+            assertEquals(2,b.getSharedPreferences(LocalAgeGate.PREFS,0).getAll().size());
+            b.showTab(3);click(b,"年齡設定");click(b,"先略過（隱藏限齡商品）");b.showTab(1);assertNull(containsText(b,"保 險 套"));
+        }finally{Catalog.useDemo();}
     }
     @Test public void darkAppearanceAndMotionSettingAreLocalAppPreferences()throws Exception {
         android.app.Application application=org.robolectric.RuntimeEnvironment.getApplication();
@@ -228,7 +244,7 @@ public class PreviewTest {
     @Test public void memberAppCanEditAndDeliberatelyRequestOrCancelDeletionWithReauthentication()throws Exception{
         org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("preview_local",0).edit().putInt("legal_version",2).commit();
         MemberPreviewActivity a=Robolectric.buildActivity(MemberPreviewActivity.class).setup().get();
-        click(a,"先不登入，直接開始");skip(a);a.showTab(3);click(a,"帳號");click(a,"使用 Google 登入");
+        click(a,"先略過（隱藏限齡商品）");click(a,"先不登入，直接開始");skip(a);a.showTab(3);click(a,"帳號");click(a,"使用 Google 登入");
         flushUiUntil(()->text(a,"基本資料")!=null);assertEquals(1,a.proofCount);
         click(a,"基本資料");flushUiUntil(()->text(a,"儲存基本資料")!=null);assertNotNull(text(a,"2000-02-29"));
         snap(a,"parity-member-profile");assertEquals(0,a.profilePuts.get());click(a,"儲存基本資料");
@@ -388,7 +404,7 @@ public class PreviewTest {
         click(a,"我已了解");
         assertNotNull(text(a,"手機條碼載具"));assertFalse(a.getSharedPreferences("preview_local",0).getBoolean("onboarded",false));
         a.getSharedPreferences("tools",0).edit().putString("carrier","/AB1.2+3").commit();a.showTab(3);click(a,"手機載具");snap(a,"carrier");
-        a.showTab(0);assertNotNull(text(a,"略過剩餘題目"));skip(a);a.showTab(3);click(a,"手機載具");
+        a.showTab(0);assertNotNull(text(a,"先確認一下年齡"));click(a,"先略過（隱藏限齡商品）");assertNotNull(text(a,"略過剩餘題目"));skip(a);a.showTab(3);click(a,"手機載具");
         View disabled=CarrierWidget.view(a,23).apply(a.getApplicationContext(),null);
         assertEquals(View.GONE,disabled.findViewById(R.id.widget_barcode_image).getVisibility());
         a.getSharedPreferences("tools",0).edit().putBoolean(CarrierWidget.ENABLED,true).commit();

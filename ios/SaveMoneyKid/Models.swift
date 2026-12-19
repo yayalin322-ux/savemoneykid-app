@@ -61,6 +61,7 @@ struct Product: Identifiable, Codable, Hashable {
     /// API 上次查價時間。
     var lastPriceCheckedAt: Date?
     /// 有日期的價格紀錄（舊到新），好康日曆用。
+    var ageRestricted: Bool? = nil
     var priceEvents: [PriceEvent] = []
 
     var dropFromHighPercent: Int {

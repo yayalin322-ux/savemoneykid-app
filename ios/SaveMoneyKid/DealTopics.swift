@@ -246,6 +246,8 @@ struct DealTopicView: View {
 struct SiteEventDetailView: View {
     let event: SiteEvent
     @State private var safariLink: SafariLink?
+    @EnvironmentObject private var events: EventStore
+    @Environment(\.openURL) private var openURL
 
     private var plainContent: String {
         event.content
@@ -303,11 +305,11 @@ struct SiteEventDetailView: View {
                         .padding(14).hardCard()
                 }
                 if let source = parsed.source {
-                    Button { safariLink = SafariLink(url: source) } label: {
+                    Button { if events.allowsRestricted { safariLink = SafariLink(url: source) } else { openURL(source) } } label: {
                         Label("查看原始公告", systemImage: "safari")
                     }
                     .buttonStyle(HardButtonStyle())
-                    .accessibilityHint("在 App 內開啟來源網頁，可再選到 Safari")
+                    .accessibilityHint(events.allowsRestricted ? "在 App 內開啟來源網頁" : "在瀏覽器開啟商家網站")
                 }
             }
             .foregroundStyle(SMKColor.ink)

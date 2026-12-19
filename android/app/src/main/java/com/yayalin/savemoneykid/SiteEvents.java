@@ -38,12 +38,14 @@ final class SiteEvents {
     static final class Offer {
         final String id, title, badge, label, summary, content, source;
         final LocalDate date;
+        final boolean restricted;
         Offer(JSONObject row, int year) {
             title = string(row, "title"); label = string(row, "eventDate");
             String apiId = string(row, "id"); id = apiId.isEmpty() ? title + "|" + label : apiId;
             String foundBadge = string(row, "badge"); badge = foundBadge.isEmpty() ? "活動情報" : foundBadge;
             summary = string(row, "summary"); content = string(row, "content"); date = parseDate(label, year);
             source = safeLink(string(row, "linkUrl"));
+            restricted=LocalAgeGate.restricted(row)||LocalAgeGate.restrictedText(title,badge,summary,content);
         }
         String sourceFrom(String plain) {
             for (String raw : plain.split("\\R")) {
