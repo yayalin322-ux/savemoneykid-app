@@ -866,7 +866,7 @@ public class MainActivity extends AppCompatActivity {
         addWithMargin(p,caption("記帳、發票、照片和載具存在這支手機。不登入也能使用。若你選擇登入、儲存會員資料或送出回報，App 才會傳送該功能所需資料。"),0,12);
         addWithMargin(p,banner("以下為測試版文件，正式發布前會確認。"),0,12);
         addWithMargin(p,legalEntry("隱私權政策","資料怎麼存、會不會上傳",R.drawable.smk_guide,"privacy"),0,8);
-        addWithMargin(p,legalEntry("服務條款","使用範圍、範例資料與責任說明",R.drawable.smk_book,"terms"),0,16);
+        addWithMargin(p,legalEntry("服務條款","服務範圍與分潤連結",R.drawable.smk_book,"terms"),0,16);
         addWithMargin(p,action("我已了解",palette.yellow,this::acceptLegal),0,8);
         addWithMargin(p,caption("按了才會進入 App，只問這一次。之後可隨時在「設定」重新查看。"),0,4);
         return s;
@@ -980,7 +980,12 @@ public class MainActivity extends AppCompatActivity {
         ScrollView s=page();LinearLayout p=column(s);
         boolean terms="terms".equals(screen.legal);
         addWithMargin(p,heading(terms?"服務條款":"隱私權政策",24),0,6);
-        addWithMargin(p,banner("這是測試版文件，正式發布前會確認。"),0,12);
+        String officialUrl=terms?Legal.TERMS_URL:Legal.PRIVACY_URL;
+        TextView official=action(terms?"開啟網站上的使用條款":"開啟網站上的隱私權政策",palette.cream,()->{
+            try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(officialUrl)));}
+            catch(android.content.ActivityNotFoundException e){Toast.makeText(this,"沒有可開啟連結的瀏覽器",Toast.LENGTH_SHORT).show();}
+        });
+        addWithMargin(p,official,0,12);
         for(String[] sec:(terms?Legal.TERMS:Legal.PRIVACY)){
             addWithMargin(p,heading(sec[0],16),0,4);
             addWithMargin(p,label(sec[1],13,palette.muted,Typeface.NORMAL),0,12);

@@ -76,17 +76,23 @@ public class PreviewTest {
         MainActivity.checkTargetDrops(a);
         assertEquals(1,shadowOf(nm).getAllNotifications().size());
         a.showTab(3);click(a,"通知");assertNotNull(text(a,"降價自動通知"));clickUp(exactDesc(a,"返回"));click(a,"資料");assertNotNull(text(a,"商品資料"));assertNotNull(containsText(a,"deals.yayalin.com"));
-        click(a,"隱私權政策");assertNotNull(containsText(a,"deals.yayalin.com"));assertNotNull(containsText(a,"分潤"));
+        click(a,"隱私權政策");assertNotNull(containsText(a,"外部圖片伺服器"));assertNotNull(containsText(a,"導購參數"));
         }finally{Catalog.useDemo();}
     }
     @Test public void legalConsentGateThenSettings()throws Exception{
         MainActivity a=Robolectric.buildActivity(MainActivity.class).setup().get();
         assertNotNull(text(a,"我已了解"));assertNotNull(text(a,"隱私權政策"));assertNotNull(text(a,"服務條款"));
         snap(a,"consent");
-        click(a,"服務條款");assertNotNull(text(a,"這是測試版文件，正式發布前會確認。"));assertNotNull(text(a,"價格資料"));
+        click(a,"服務條款");assertNull(containsText(a,"測試版文件"));assertNotNull(text(a,"2. 商品價格與優惠"));
+        assertNotNull(containsText(a,"營運者： yaya lin"));assertNotNull(containsText(a,"2026 年 12 月 19 日"));
+        click(a,"開啟網站上的使用條款");Intent terms=shadowOf(a).getNextStartedActivity();
+        assertNotNull(terms);assertEquals(Intent.ACTION_VIEW,terms.getAction());assertEquals("https://savemoneykid.yayalin.com/app/terms",terms.getDataString());
         snap(a,"legal-terms");
         clickUp(exactDesc(a,"返回"));assertNotNull(text(a,"我已了解"));
-        click(a,"隱私權政策");assertNotNull(text(a,"只存在手機的資料"));assertNotNull(text(a,"選擇用 Google 登入"));assertNotNull(text(a,"你主動送出的問題回報"));assertNotNull(text(a,"刪除會員帳號"));snap(a,"legal-privacy");
+        click(a,"隱私權政策");assertNull(containsText(a,"測試版文件"));assertNotNull(text(a,"1. 留在裝置上的資料與年齡設定"));
+        assertNotNull(containsText(a,"會員資料中的選填生日是另一項功能"));assertNotNull(containsText(a,"App 的問題回報可不登入"));assertNotNull(text(a,"5. 資料保存與刪除"));
+        click(a,"開啟網站上的隱私權政策");Intent privacy=shadowOf(a).getNextStartedActivity();
+        assertNotNull(privacy);assertEquals(Intent.ACTION_VIEW,privacy.getAction());assertEquals("https://savemoneykid.yayalin.com/app/privacy",privacy.getDataString());snap(a,"legal-privacy");
         clickUp(exactDesc(a,"返回"));
         click(a,"我已了解");assertNotNull(text(a,"先確認一下年齡"));snap(a,"local-age-gate");click(a,"先略過（隱藏限齡商品）");assertNotNull(text(a,"略過剩餘題目"));skip(a);
         MainActivity b=Robolectric.buildActivity(MainActivity.class).setup().get();
@@ -96,7 +102,7 @@ public class PreviewTest {
         click(b,"幫助與關於");assertNotNull(containsText(b,"版本 " + BuildConfig.VERSION_NAME));
         assertNull(containsText(b,"版本 0.3.4"));clickUp(exactDesc(b,"返回"));
         click(b,"資料");snap(b,"settings-legal");
-        click(b,"隱私權政策");assertNotNull(text(b,"選填會員基本資料"));
+        click(b,"隱私權政策");assertNotNull(text(b,"2. 登入與你主動儲存的會員資料"));
     }
     @Test public void ageSafeModeFiltersLiveListingsAndOldCartWithoutLosingNormalItems()throws Exception{
         JSONObject restricted=new JSONObject().put("id",301).put("displayName","保 險 套 12 入").put("category","日用品").put("currentPrice",199);

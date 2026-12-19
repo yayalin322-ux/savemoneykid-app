@@ -21,8 +21,8 @@ android {
         buildConfigField 'boolean', 'SMK_ISOLATED', isolated.toString()
         minSdk 26
         targetSdk 36
-        versionCode 10
-        versionName isolated ? '0.4.2-test' : '0.4.2'
+        versionCode 11
+        versionName isolated ? '0.4.3-test' : '0.4.3'
     }
 
     testOptions {
