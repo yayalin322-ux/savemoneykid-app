@@ -7,12 +7,11 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.LruCache;
 import android.widget.ImageView;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
-import java.io.InputStream;
-import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import javax.net.ssl.HttpsURLConnection;
 import java.security.MessageDigest;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
@@ -23,7 +22,11 @@ final class NetImage {
     private static final Executor IO=Executors.newFixedThreadPool(3);
     private static final Handler MAIN=new Handler(Looper.getMainLooper());
     private NetImage(){}
-    static void load(Context context,String url,ImageView view){
+    static void load(Context context,String upstream,ImageView view){
+        URL proxy=ProductImageRequest.forSource(upstream);
+        view.setTag(null);
+        if(proxy==null)return;
+        String url=proxy.toExternalForm();
         view.setTag(url);
         Bitmap hit=MEM.get(url);
         if(hit!=null){view.setScaleType(ImageView.ScaleType.CENTER_CROP);view.setImageBitmap(hit);return;}
@@ -34,42 +37,46 @@ final class NetImage {
             if(b==null){
                 b=decode(disk(app,url));
                 if(b==null){
-                    byte[] data=get(url);
-                    if(data!=null){b=shrink(data);if(b!=null){try{FileOutputStream o=new FileOutputStream(disk(app,url));o.write(data);o.close();}catch(Exception ignored){}}}
+                    try{
+                        byte[] data=ProductImageRequest.fetch(proxy,u->(HttpsURLConnection)u.openConnection());
+                        b=shrink(data);
+                        if(b!=null)write(disk(app,url),data);
+                    }catch(java.io.IOException ignored){/* Keep the built-in image placeholder. */}
                 }
                 if(b!=null)MEM.put(url,b);
             }
             final Bitmap ready=b;
-            MAIN.post(()->{if(url.equals(view.getTag())){view.setScaleType(ImageView.ScaleType.CENTER_CROP);view.setImageBitmap(ready);}});
+            MAIN.post(()->{if(ready!=null&&url.equals(view.getTag())){view.setScaleType(ImageView.ScaleType.CENTER_CROP);view.setImageBitmap(ready);}});
         });
     }
     private static File disk(Context c,String url){
         try{
-            MessageDigest m=MessageDigest.getInstance("MD5");byte[] d=m.digest(url.getBytes("UTF-8"));
+            MessageDigest m=MessageDigest.getInstance("SHA-256");byte[] d=m.digest(url.getBytes(StandardCharsets.UTF_8));
             StringBuilder sb=new StringBuilder();for(byte x:d)sb.append(String.format("%02x",x));
-            File dir=new File(c.getCacheDir(),"images");dir.mkdirs();return new File(dir,sb.toString());
-        }catch(Exception e){return new File(c.getCacheDir(),"img_"+url.hashCode());}
+            File dir=new File(c.getCacheDir(),"product-images-proxy-v1");dir.mkdirs();return new File(dir,sb.toString());
+        }catch(Exception e){return new File(c.getCacheDir(),"proxy_img_"+url.hashCode());}
     }
     private static Bitmap decode(File f){
         if(!f.isFile())return null;
         BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;BitmapFactory.decodeFile(f.getAbsolutePath(),o);
+        if(!validDimensions(o.outWidth,o.outHeight))return null;
         BitmapFactory.Options full=new BitmapFactory.Options();full.inSampleSize=sample(o.outWidth,o.outHeight);
         return BitmapFactory.decodeFile(f.getAbsolutePath(),full);
     }
     private static Bitmap shrink(byte[] data){
         BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(data,0,data.length,o);
+        if(!validDimensions(o.outWidth,o.outHeight))return null;
         BitmapFactory.Options full=new BitmapFactory.Options();full.inSampleSize=sample(o.outWidth,o.outHeight);
         return BitmapFactory.decodeByteArray(data,0,data.length,full);
     }
-    private static int sample(int w,int h){int s=1;while(w>0&&h>0&&w/(s*2)>=320&&h/(s*2)>=320)s*=2;return s;}
-    private static byte[] get(String url){
+    private static boolean validDimensions(int width,int height){return width>0&&height>0&&width<=8192&&height<=8192;}
+    private static int sample(int w,int h){int s=1;while(Math.max(w,h)/s>640)s*=2;return s;}
+    private static void write(File dest,byte[] data){
+        File temp=null;
         try{
-            HttpURLConnection h=(HttpURLConnection)new URL(url).openConnection();
-            h.setConnectTimeout(8000);h.setReadTimeout(12000);
-            if(h.getResponseCode()!=200){h.disconnect();return null;}
-            InputStream in=h.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] b=new byte[16384];int n;
-            while((n=in.read(b))!=-1){out.write(b,0,n);if(out.size()>3_000_000){in.close();h.disconnect();return null;}}
-            in.close();h.disconnect();return out.toByteArray();
-        }catch(Exception e){return null;}
+            temp=File.createTempFile("image-",".tmp",dest.getParentFile());
+            try(FileOutputStream out=new FileOutputStream(temp)){out.write(data);}
+            temp.renameTo(dest);
+        }catch(java.io.IOException ignored){}finally{if(temp!=null)temp.delete();}
     }
 }

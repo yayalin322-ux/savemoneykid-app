@@ -76,7 +76,7 @@ public class PreviewTest {
         MainActivity.checkTargetDrops(a);
         assertEquals(1,shadowOf(nm).getAllNotifications().size());
         a.showTab(3);click(a,"通知");assertNotNull(text(a,"降價自動通知"));clickUp(exactDesc(a,"返回"));click(a,"資料");assertNotNull(text(a,"商品資料"));assertNotNull(containsText(a,"deals.yayalin.com"));
-        click(a,"隱私權政策");assertNotNull(containsText(a,"外部圖片伺服器"));assertNotNull(containsText(a,"導購參數"));
+        click(a,"隱私權政策");assertNotNull(containsText(a,"圖片中轉載入商品圖片"));assertNotNull(containsText(a,"不會轉送你的 IP 位址"));assertNotNull(containsText(a,"導購參數"));
         }finally{Catalog.useDemo();}
     }
     @Test public void legalConsentGateThenSettings()throws Exception{

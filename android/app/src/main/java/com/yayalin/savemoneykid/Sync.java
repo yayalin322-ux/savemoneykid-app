@@ -47,7 +47,7 @@ final class Sync {
             boolean ok=false;
             try{
                 HttpURLConnection h=(HttpURLConnection)new URL(ENDPOINT).openConnection();
-                h.setConnectTimeout(8000);h.setReadTimeout(15000);h.setUseCaches(false);
+                h.setInstanceFollowRedirects(false);h.setConnectTimeout(8000);h.setReadTimeout(15000);h.setUseCaches(false);
                 if(h.getResponseCode()==200){
                     InputStream in=h.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] b=new byte[16384];int n;
                     while((n=in.read(b))!=-1){out.write(b,0,n);if(out.size()>MAX_BYTES)throw new java.io.IOException("too big");}
